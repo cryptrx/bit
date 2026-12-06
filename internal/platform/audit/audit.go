@@ -22,6 +22,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// advisoryKey — audit zinciri için sabit advisory lock anahtarı.
+const advisoryKey int64 = 0x62697461 // "bita"
+
 // Entry — denetim kaydı.
 type Entry struct {
 	ID         int64
@@ -61,6 +64,12 @@ func (w *Writer) Record(ctx context.Context, in RecordInput) (Entry, error) {
 		return Entry{}, fmt.Errorf("audit tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Eşzamanlı yazımları serileştir. Boş tabloda FOR UPDATE satır bulamaz;
+	// advisory lock her durumda çalışır (audit düşük hacim, bütünlük kritik).
+	if _, lockErr := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, advisoryKey); lockErr != nil {
+		return Entry{}, fmt.Errorf("audit lock: %w", lockErr)
+	}
 
 	// Son kaydın hash'ini kilitle
 	var prevHash string

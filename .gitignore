@@ -50,3 +50,8 @@ coverage.out
 
 # --- Rust ---
 tools/bit-anchor/target/
+
+# --- E2E ---
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/

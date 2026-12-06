@@ -1,0 +1,97 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    # PR'da yalnız "e2e" etiketiyle; push/manual'da her zaman
+    if: github.event_name != 'pull_request' || github.event.label.name == 'e2e'
+    name: Playwright (10 akış)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bit
+          POSTGRES_USER: bit
+          POSTGRES_PASSWORD: bit
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bit -d bit"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/bit-anchor
+
+      - name: Rust aracı derle
+        run: cargo build --release --manifest-path tools/bit-anchor/Cargo.toml
+
+      - name: migration + anahtar + sunucu
+        run: |
+          go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
+          goose -dir migrations postgres "postgres://bit:bit@localhost:5432/bit?sslmode=disable" up
+          mkdir -p bin && cp tools/bit-anchor/target/release/bit-anchor bin/
+          KEY=$(./bin/bit-anchor keygen | python3 -c "import sys,json;print(json.load(sys.stdin)['secret_key'])")
+          go run github.com/a-h/templ/cmd/templ@v0.3.1100 generate
+          go build -o bin/bit ./cmd/server
+          export DATABASE_URL="postgres://bit:bit@localhost:5432/bit?sslmode=disable"
+          export APP_ENV=development
+          export HTTP_ADDR=":8080"
+          export SESSION_SECRET="e2e-test-secret-32-bytes-minimum-xxxx"
+          export CSRF_SECRET="e2e-test-csrf-32-bytes-minimum-yyyy"
+          export ANCHOR_BIN="./bin/bit-anchor"
+          export ANCHOR_SECRET_KEY="$KEY"
+          nohup ./bin/bit > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/healthz && break
+            sleep 1
+          done
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - run: npm ci --prefix e2e
+      - run: npx --prefix e2e playwright install --with-deps chromium
+
+      - name: E2E çalıştır
+        run: npm --prefix e2e run e2e
+        env:
+          BASE_URL: http://localhost:8080
+
+      - name: sunucu logu (hata durumunda)
+        if: failure()
+        run: tail -100 /tmp/server.log
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/test-results/
+          retention-days: 7
