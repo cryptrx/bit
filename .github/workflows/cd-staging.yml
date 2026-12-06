@@ -1,8 +1,9 @@
 name: CD — Staging (GitOps)
 
 on:
-  push:
-    branches: [main]
+  # K3s staging hazır olunca (F5) `push: branches: [main]` ekle.
+  # Şimdilik yalnız manuel: sırlar (GITOPS_TOKEN, STAGING_URL) tanımlanmadan
+  # her push'ta kırmızı olmasın.
   workflow_dispatch:
 
 concurrency:
