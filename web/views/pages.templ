@@ -1,0 +1,889 @@
+package views
+
+// ── Vakalar ───────────────────────────────────────────────────────────────
+
+// CountsView — üst bar sayaçları.
+type CountsView struct {
+	PendingApps int
+	OpenCases   int
+	Upcoming    int
+	Unread      int
+	LegalOpen   int
+	Evidence    int
+}
+
+// CaseListRow — vaka listesi satırı.
+type CaseListRow struct {
+	ID        string
+	Title     string
+	Category  string
+	State     string
+	Priority  string
+	Opened    string
+	Experts   string
+	Appts     int
+	Evidence  int
+}
+
+// CasesPage — vaka listesi.
+templ CasesPage(rows []CaseListRow, state string, counts CountsView) {
+	@Layout("Vakalar") {
+		<div class="app">
+			@TopBar("/cases", "", counts.PendingApps)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Vakalar", "Açık ve kapanmış tüm vakalar.", len(rows), "kayıt")
+						@FilterRow([]FilterOpt{
+							{Label: "Tümü", Value: ""},
+							{Label: "Açık", Value: "open"},
+							{Label: "Sürüyor", Value: "in_progress"},
+							{Label: "Uzman bekleniyor", Value: "waiting_on_expert"},
+							{Label: "Danışan bekleniyor", Value: "waiting_on_client"},
+							{Label: "Kapandı", Value: "closed"},
+						}, state, "/cases")
+
+						<div class="card" style="margin-top:16px">
+							if len(rows) == 0 {
+								@EmptyState("Vaka yok", "Triyaj edilmiş bir başvuruyu vakaya dönüştürerek başlayın.", "Başvurulara git", "/applications")
+							} else {
+								<table class="table">
+									<thead>
+										<tr>
+											<th>Vaka</th>
+											<th>Kategori</th>
+											<th>Durum</th>
+											<th>Öncelik</th>
+											<th>Uzman</th>
+											<th>Randevu</th>
+											<th>Delil</th>
+											<th>Açılış</th>
+										</tr>
+									</thead>
+									<tbody>
+										for i, r := range rows {
+											<tr style={ "animation-delay:" + itoa2(i*28) + "ms" }>
+												<td>
+													<a href={ templ.URL("/cases/" + r.ID) } style="font-weight:650">{ r.Title }</a>
+												</td>
+												<td><span class="badge badge--neutral">{ r.Category }</span></td>
+												<td><span class="badge badge--neutral">{ statusLabel(r.State) }</span></td>
+												<td>@prefBadge(r.Priority)</td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ r.Experts }</td>
+												<td class="num">{ itoa2(r.Appts) }</td>
+												<td class="num">{ itoa2(r.Evidence) }</td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ r.Opened }</td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							}
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+// ── Vaka detayı ───────────────────────────────────────────────────────────
+
+// CaseDetailView — vaka detayı.
+type CaseDetailView struct {
+	ID          string
+	Title       string
+	Category    string
+	State       string
+	Priority    string
+	Opened      string
+	Closed      string
+	Description string
+	Contact     string
+	Assignments []DetailLine
+	Appointments []DetailLine
+	Evidence    []DetailLine
+	Threads     []DetailLine
+	Legal       []DetailLine
+}
+
+// DetailLine — detay satırı.
+type DetailLine struct {
+	Main  string
+	Meta  string
+	Link  string
+	Badge string
+	Tone  string
+}
+
+// TransitionBtn — durum geçişi düğmesi.
+type TransitionBtn struct {
+	State string
+	Label string
+}
+
+// CaseDetailPage — vaka detayı.
+templ CaseDetailPage(d CaseDetailView, transitions []TransitionBtn) {
+	@Layout(d.Title) {
+		<div class="app">
+			@TopBar("/cases", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						<a href="/cases" class="backlink">
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m14 6-6 6 6 6"></path></svg>
+							Vakalar
+						</a>
+
+						<header class="detailhead">
+							<div>
+								<h1>{ d.Title }</h1>
+								<div class="detailmeta">
+									<span class="badge badge--neutral">{ d.Category }</span>
+									<span class="badge badge--neutral">{ statusLabel(d.State) }</span>
+									@prefBadge(d.Priority)
+									<span>Açılış: { d.Opened }</span>
+									if d.Closed != "" {
+										<span>· Kapanış: { d.Closed }</span>
+									}
+								</div>
+							</div>
+							<span class="spacer"></span>
+							<div class="chips">
+								for _, t := range transitions {
+									<button type="button" class="chip"
+										hx-post={ "/api/cases/cases/" + d.ID + "/state" }
+										hx-vals={ `{"state":"` + t.State + `"}` }
+										hx-target="body" hx-swap="none"
+										onclick="bitToast('{ t.Label }', 'ok')">
+										{ t.Label }
+									</button>
+								}
+							</div>
+						</header>
+
+						<div class="detailgrid">
+							<div class="grid" style="gap:16px">
+								@SidePanel("Başvuru") {
+									<p style="font-size:var(--fs-md);line-height:1.6;color:var(--ink-2)">
+										{ d.Description }
+									</p>
+									if d.Contact != "" {
+										@KV("İletişim", d.Contact)
+									}
+								}
+								@SidePanel("Atamalar") {
+									@DetailList(d.Assignments, "Henüz atama yok.")
+								}
+								@SidePanel("Randevular") {
+									@DetailList(d.Appointments, "Randevu yok.")
+								}
+								@SidePanel("Deliller") {
+									@DetailList(d.Evidence, "Delil eklenmemiş.")
+								}
+							</div>
+							<div class="grid" style="gap:16px">
+								@SidePanel("Görüşmeler") {
+									@DetailList(d.Threads, "Görüşme yok.")
+								}
+								@SidePanel("Hukuki Talepler") {
+									@DetailList(d.Legal, "Talep yok.")
+								}
+							</div>
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+templ DetailList(lines []DetailLine, emptyMsg string) {
+	if len(lines) == 0 {
+		<p style="color:var(--muted);font-size:var(--fs-sm)">{ emptyMsg }</p>
+	} else {
+		<div class="detailrows">
+			for _, l := range lines {
+				<div class="detailrow">
+					<div>
+						if l.Link != "" {
+							<a href={ templ.URL(l.Link) } style="font-weight:600">{ l.Main }</a>
+						} else {
+							<span style="font-weight:600">{ l.Main }</span>
+						}
+						if l.Meta != "" {
+							<small>{ l.Meta }</small>
+						}
+					</div>
+					if l.Badge != "" {
+						<span class={ "badge", "badge--" + toneOr(l.Tone, "neutral") }>{ l.Badge }</span>
+					}
+				</div>
+			}
+		</div>
+	}
+}
+
+func toneOr(t, def string) string {
+	if t == "" {
+		return def
+	}
+	return t
+}
+
+// ── Başvurular (triyaj) ───────────────────────────────────────────────────
+
+// AppRow — başvuru satırı.
+type AppRow struct {
+	ID          string
+	Category    string
+	Description string
+	Status      string
+	Priority    string
+	Score       int
+	SLA         int
+	Created     string
+	Overdue     bool
+	Anonymous   bool
+}
+
+// ApplicationsPage — triyaj kuyruğu.
+templ ApplicationsPage(rows []AppRow, status string, triaged int, pending int) {
+	@Layout("Başvurular") {
+		<div class="app">
+			@TopBar("/applications", "", pending)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Başvurular", "Triyaj kuyruğu — önceliğe göre sıralı.", len(rows), "kayıt")
+						@StatGrid([]Stat{
+							{Label: "Bekleyen", Value: itoa2(pending), Hint: "triyaj", Tone: toneIf(pending > 0, "warn")},
+							{Label: "Triyaj edilen", Value: itoa2(triaged), Hint: "işlendi", Tone: "good"},
+						})
+						@FilterRow([]FilterOpt{
+							{Label: "Tümü", Value: ""},
+							{Label: "Yeni", Value: "new"},
+							{Label: "Triyaj edildi", Value: "triaged"},
+							{Label: "Vakaya dönüştü", Value: "converted"},
+						}, status, "/applications")
+
+						<div class="grid" style="gap:12px;margin-top:16px">
+							if len(rows) == 0 {
+								@EmptyState("Başvuru yok", "Yeni başvurular geldiğinde burada listelenir.", "", "")
+							}
+							for i, r := range rows {
+								<section class="card appcard" style={ "animation-delay:" + itoa2(i*35) + "ms" }>
+									<div class="appcard__head">
+										<span class="badge badge--neutral">{ r.Category }</span>
+										if r.Priority != "" {
+											@prefBadge(r.Priority)
+										} else {
+											<span class="badge badge--neutral">triyaj bekliyor</span>
+										}
+										if r.Overdue {
+											<span class="badge badge--critical">SLA aşımı</span>
+										}
+										if r.Anonymous {
+											<span class="badge badge--neutral">anonim</span>
+										}
+										<span class="spacer"></span>
+										<span class="appcard__date">{ r.Created }</span>
+									</div>
+									<p class="appcard__body">{ r.Description }</p>
+									<div class="appcard__foot">
+										if r.Score > 0 {
+											<span class="appcard__score">
+												puan <b>{ itoa2(r.Score) }</b> · SLA { itoa2(r.SLA) }s
+											</span>
+										}
+										<span class="spacer"></span>
+										if r.Status == "new" {
+											@triageForm(r.ID)
+										} else if r.Status == "triaged" {
+											<button type="button" class="btn btn--sm"
+												hx-post={ "/api/cases/applications/" + r.ID + "/convert" }
+												hx-target="body" hx-swap="none"
+												onclick="bitToast('Vakaya dönüştürüldü', 'ok')">
+												Vakaya dönüştür
+											</button>
+										} else {
+											<span class="badge badge--low">{ statusLabel(r.Status) }</span>
+										}
+									</div>
+								</section>
+							}
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+// triageForm — hızlı triyaj formu (açılır).
+templ triageForm(appID string) {
+	<details class="triage">
+		<summary class="btn btn--sm">Triyaj yap</summary>
+		<form class="triage__body"
+			hx-post={ "/api/cases/applications/" + appID + "/triage" }
+			hx-target="body" hx-swap="none"
+			onsubmit="setTimeout(()=>bitToast('Triyaj kaydedildi','ok'),200)">
+			<label><input type="checkbox" name="ongoing" value="on"/> Devam ediyor</label>
+			<label><input type="checkbox" name="physical_risk" value="on"/> Fiziksel risk</label>
+			<label><input type="checkbox" name="health_impact" value="on"/> Sağlık etkisi</label>
+			<label><input type="checkbox" name="has_evidence" value="on"/> Delil var</label>
+			<label><input type="checkbox" name="is_management" value="on"/> Yönetim kaynaklı</label>
+			<button type="submit" class="btn btn--sm">Kaydet</button>
+		</form>
+	</details>
+}
+
+// ── Randevular ────────────────────────────────────────────────────────────
+
+// ApptRow — randevu satırı.
+type ApptRow struct {
+	ID       string
+	CaseID   string
+	Expert   string
+	Starts   string
+	Duration int
+	Status   string
+	Tone     string
+}
+
+// AppointmentsPage — randevu listesi.
+templ AppointmentsPage(rows []ApptRow, upcoming int) {
+	@Layout("Randevular") {
+		<div class="app">
+			@TopBar("/appointments", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Randevular", "Planlanmış ve tamamlanmış görüşmeler.", len(rows), "kayıt")
+						@StatGrid([]Stat{
+							{Label: "Yaklaşan", Value: itoa2(upcoming), Hint: "planlı", Tone: "info"},
+						})
+						<div class="card" style="margin-top:16px">
+							if len(rows) == 0 {
+								@EmptyState("Randevu yok", "Vaka detayından randevu planlayabilirsiniz.", "Vakalara git", "/cases")
+							} else {
+								<table class="table">
+									<thead>
+										<tr><th>Tarih</th><th>Uzman</th><th>Süre</th><th>Durum</th><th>Vaka</th></tr>
+									</thead>
+									<tbody>
+										for i, r := range rows {
+											<tr style={ "animation-delay:" + itoa2(i*28) + "ms" }>
+												<td style="font-weight:600">{ r.Starts }</td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ r.Expert }</td>
+												<td class="num">{ itoa2(r.Duration) } dk</td>
+												<td><span class={ "badge", "badge--" + toneOr(r.Tone, "neutral") }>{ apptLabel(r.Status) }</span></td>
+												<td><a href={ templ.URL("/cases/" + r.CaseID) } class="chip">Vaka</a></td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							}
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+func apptLabel(s string) string {
+	switch s {
+	case "scheduled":
+		return "Planlandı"
+	case "completed":
+		return "Tamamlandı"
+	case "cancelled":
+		return "İptal"
+	case "no_show":
+		return "Gelmedi"
+	default:
+		return s
+	}
+}
+
+// ── Mesajlaşma ────────────────────────────────────────────────────────────
+
+// ThreadItem — görüşme listesi öğesi.
+type ThreadItem struct {
+	ID       string
+	Kind     string
+	State    string
+	Last     string
+	Count    int
+	Time     string
+	Active   bool
+}
+
+// MsgItem — mesaj.
+type MsgItem struct {
+	SenderID string
+	Body     string
+	Time     string
+	Mine     bool
+}
+
+// MessagesPage — mesajlaşma (iki kolon).
+templ MessagesPage(threads []ThreadItem, activeID string, msgs []MsgItem, activeKind string) {
+	@Layout("Mesajlar") {
+		<div class="app">
+			@TopBar("/messages", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Mesajlar", "Uçtan uca görüşmeler.", len(threads), "görüşme")
+						<div class="msggrid">
+							<aside class="card card--flat msglist">
+								if len(threads) == 0 {
+									<p style="color:var(--muted);font-size:var(--fs-sm);padding:8px">Görüşme yok.</p>
+								}
+								for _, t := range threads {
+									<a class={ "msglist__item", boolClass(t.Active, "is-active") }
+										href={ templ.URL("/messages?thread=" + t.ID) }>
+										<div class="msglist__top">
+											<span class="badge badge--neutral">{ threadKind(t.Kind) }</span>
+											<span class="msglist__time">{ t.Time }</span>
+										</div>
+										<p>{ t.Last }</p>
+										<small>{ itoa2(t.Count) } mesaj · { statusLabel(t.State) }</small>
+									</a>
+								}
+							</aside>
+
+							<section class="card msgview">
+								if activeID == "" {
+									@EmptyState("Bir görüşme seçin", "Soldaki listeden görüşme seçerek mesajları okuyun.", "", "")
+								} else {
+									<header class="msgview__head">
+										<h3>{ threadKind(activeKind) }</h3>
+										<span class="spacer"></span>
+										<button type="button" class="btn btn--ghost btn--sm"
+											hx-post={ "/api/comms/threads/" + activeID + "/close" }
+											hx-vals={ `{"user_id":"staff"}` }
+											hx-target="body" hx-swap="none"
+											onclick="bitToast('Görüşme kapatıldı', 'ok')">
+											Kapat
+										</button>
+									</header>
+									<div class="msgview__body" id="msg-body">
+										for _, m := range msgs {
+											<div class={ "bubble", boolClass(m.Mine, "bubble--mine") }>
+												<p>{ m.Body }</p>
+												<small>{ m.SenderID } · { m.Time }</small>
+											</div>
+										}
+										if len(msgs) == 0 {
+											<p style="color:var(--muted);font-size:var(--fs-sm)">Henüz mesaj yok.</p>
+										}
+									</div>
+									<form class="msgform"
+										hx-post={ "/api/comms/threads/" + activeID + "/messages" }
+										hx-target="#msg-body" hx-swap="beforeend"
+										onsubmit="this.reset()">
+										<input type="hidden" name="sender_id" value="staff"/>
+										<textarea class="textarea" name="body" rows="2" placeholder="Mesaj yazın…" required></textarea>
+										<button type="submit" class="btn btn--sm">Gönder</button>
+									</form>
+								}
+							</section>
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+func threadKind(k string) string {
+	switch k {
+	case "victim_expert":
+		return "Danışan ↔ Uzman"
+	case "victim_lawyer":
+		return "Danışan ↔ Avukat"
+	case "triage":
+		return "Triyaj"
+	default:
+		return k
+	}
+}
+
+func boolClass(b bool, cls string) string {
+	if b {
+		return cls
+	}
+	return ""
+}
+
+// ── Delil kasası ──────────────────────────────────────────────────────────
+
+// EvidRow — delil satırı.
+type EvidRow struct {
+	ID       string
+	Filename string
+	Size     string
+	State    string
+	Digest   string
+	Created  string
+}
+
+// EvidencePage — delil kasası.
+templ EvidencePage(rows []EvidRow, sealed int, total int) {
+	@Layout("Delil Kasası") {
+		<div class="app">
+			@TopBar("/evidence", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Delil Kasası", "Değişmez zincir · blake3 + Ed25519 mühür.", len(rows), "delil")
+						@StatGrid([]Stat{
+							{Label: "Toplam", Value: itoa2(total), Hint: "delil", Tone: "info"},
+							{Label: "Mühürlü", Value: itoa2(sealed), Hint: "doğrulanabilir", Tone: "good"},
+						})
+						<div class="card" style="margin-top:16px">
+							if len(rows) == 0 {
+								@EmptyState("Delil yok", "Vaka detayından dosya yükleyerek başlayın.", "Vakalara git", "/cases")
+							} else {
+								<table class="table">
+									<thead>
+										<tr><th>Dosya</th><th>Boyut</th><th>Durum</th><th>Özet</th><th>Tarih</th><th></th></tr>
+									</thead>
+									<tbody>
+										for i, r := range rows {
+											<tr style={ "animation-delay:" + itoa2(i*28) + "ms" }>
+												<td style="font-weight:600">{ r.Filename }</td>
+												<td class="num">{ r.Size }</td>
+												<td>
+													if r.State == "sealed" {
+														<span class="badge badge--low">Mühürlü</span>
+													} else {
+														<span class="badge badge--warn">Mühürsüz</span>
+													}
+												</td>
+												<td class="mono">{ r.Digest }</td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ r.Created }</td>
+												<td>
+													if r.State == "sealed" {
+														<button type="button" class="chip"
+															hx-post={ "/api/evidence/" + r.ID + "/verify" }
+															hx-vals={ `{"actor_id":"staff"}` }
+															hx-target="body" hx-swap="none"
+															onclick="bitToast('Doğrulama isteği gönderildi', 'ok')">
+															Doğrula
+														</button>
+													}
+												</td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							}
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+// ── Hukuki ────────────────────────────────────────────────────────────────
+
+// LegalView — hukuki talep satırı.
+type LegalView struct {
+	ID       string
+	CaseID   string
+	Type     string
+	Status   string
+	Summary  string
+	Lawyer   string
+	Deadline string
+	DaysLeft string
+	Tone     string
+}
+
+// LegalPage — hukuki talepler.
+templ LegalPage(rows []LegalView, status string, open int) {
+	@Layout("Hukuki") {
+		<div class="app">
+			@TopBar("/legal", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Hukuki Talepler", "Avukat eşleştirme ve süre takibi.", len(rows), "talep")
+						@StatGrid([]Stat{
+							{Label: "Açık", Value: itoa2(open), Hint: "işlemde", Tone: "warn"},
+						})
+						@FilterRow([]FilterOpt{
+							{Label: "Tümü", Value: ""},
+							{Label: "Açık", Value: "open"},
+							{Label: "Eşleşti", Value: "matched"},
+							{Label: "Aktif", Value: "active"},
+							{Label: "Kapandı", Value: "closed"},
+						}, status, "/legal")
+						<div class="card" style="margin-top:16px">
+							if len(rows) == 0 {
+								@EmptyState("Talep yok", "Vaka detayından hukuki talep oluşturabilirsiniz.", "Vakalara git", "/cases")
+							} else {
+								<table class="table">
+									<thead>
+										<tr><th>Tür</th><th>Özet</th><th>Durum</th><th>Avukat</th><th>Süre</th><th></th></tr>
+									</thead>
+									<tbody>
+										for i, r := range rows {
+											<tr style={ "animation-delay:" + itoa2(i*28) + "ms" }>
+												<td><span class="badge badge--neutral">{ legalType(r.Type) }</span></td>
+												<td style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{ r.Summary }</td>
+												<td><span class={ "badge badge--" + toneOr(r.Tone, "neutral") }>{ statusLabel(r.Status) }</span></td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ r.Lawyer }</td>
+												<td>
+													if r.DaysLeft != "" {
+														<span class="badge badge--warn">{ r.DaysLeft } gün</span>
+													} else {
+														<span style="color:var(--muted)">—</span>
+													}
+												</td>
+												<td>
+													if r.Status == "open" {
+														<button type="button" class="chip"
+															hx-post={ "/api/legal/requests/" + r.ID + "/match" }
+															hx-vals={ `{"lawyer_id":"lawyer-1"}` }
+															hx-target="body" hx-swap="none"
+															onclick="bitToast('Avukat atandı', 'ok')">
+															Avukat ata
+														</button>
+													}
+													if r.CaseID != "" {
+														<a class="chip" href={ templ.URL("/cases/" + r.CaseID) }>Vaka</a>
+													}
+												</td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							}
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+func legalType(t string) string {
+	switch t {
+	case "wrongful_termination":
+		return "İşten çıkarma"
+	case "compensation":
+		return "Tazminat"
+	case "workplace_claim":
+		return "İşyeri talebi"
+	case "criminal_complaint":
+		return "Suç duyurusu"
+	case "advisory":
+		return "Danışmanlık"
+	default:
+		return t
+	}
+}
+
+// ── Funding ───────────────────────────────────────────────────────────────
+
+// CampaignView — kampanya.
+type CampaignView struct {
+	ID       string
+	Slug     string
+	Title    string
+	Goal     string
+	Raised   string
+	Progress int
+	State    string
+	Donations int
+}
+
+// DonationView — bağış.
+type DonationView struct {
+	ID       string
+	Campaign string
+	Amount   string
+	Status   string
+	Tone     string
+	Donor    string
+	Date     string
+}
+
+// FundingPage — kampanya + bağışlar.
+templ FundingPage(campaigns []CampaignView, donations []DonationView, totalRaised string) {
+	@Layout("Fon") {
+		<div class="app">
+			@TopBar("/funding", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Bağış & Fon", "Kampanyalar, bağışlar ve makbuzlar.", len(campaigns), "kampanya")
+						@StatGrid([]Stat{
+							{Label: "Toplam toplanan", Value: totalRaised, Hint: "TRY", Tone: "good"},
+							{Label: "Bağış", Value: itoa2(len(donations)), Hint: "işlem", Tone: "info"},
+						})
+
+						<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));margin-top:16px">
+							for _, c := range campaigns {
+								<section class="card campaign">
+									<div class="campaign__head">
+										<h3>{ c.Title }</h3>
+										<span class={ "badge", "badge--" + campaignTone(c.State) }>{ campaignState(c.State) }</span>
+									</div>
+									<div class="campaign__amounts">
+										<b>{ c.Raised }</b>
+										<span>/ { c.Goal }</span>
+									</div>
+									@ProgressBar(c.Progress, itoa2(c.Progress)+"% · "+itoa2(c.Donations)+" bağış")
+								</section>
+							}
+							if len(campaigns) == 0 {
+								@EmptyState("Kampanya yok", "Bağış toplamak için bir kampanya oluşturun.", "", "")
+							}
+						</div>
+
+						<section class="card" style="margin-top:16px">
+							<div class="card__head"><h3>Son bağışlar</h3></div>
+							if len(donations) == 0 {
+								<p style="color:var(--muted);font-size:var(--fs-sm)">Henüz bağış yok.</p>
+							} else {
+								<table class="table">
+									<thead><tr><th>Tutar</th><th>Kampanya</th><th>Bağışçı</th><th>Durum</th><th>Tarih</th><th></th></tr></thead>
+									<tbody>
+										for i, d := range donations {
+											<tr style={ "animation-delay:" + itoa2(i*24) + "ms" }>
+												<td style="font-weight:700">{ d.Amount }</td>
+												<td style="font-size:var(--fs-sm)">{ d.Campaign }</td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ d.Donor }</td>
+												<td><span class={ "badge", "badge--" + toneOr(d.Tone, "neutral") }>{ donationState(d.Status) }</span></td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ d.Date }</td>
+												<td>
+													<a class="chip" href={ templ.URL("/api/funding/donations/" + d.ID + "/receipt") }>Makbuz</a>
+												</td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							}
+						</section>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+func campaignState(s string) string {
+	switch s {
+	case "active":
+		return "Aktif"
+	case "draft":
+		return "Taslak"
+	case "closed":
+		return "Kapandı"
+	default:
+		return s
+	}
+}
+
+func campaignTone(s string) string {
+	switch s {
+	case "active":
+		return "low"
+	case "draft":
+		return "neutral"
+	default:
+		return "medium"
+	}
+}
+
+func donationState(s string) string {
+	switch s {
+	case "succeeded":
+		return "Başarılı"
+	case "pending":
+		return "Bekliyor"
+	case "failed":
+		return "Başarısız"
+	case "refunded":
+		return "İade"
+	default:
+		return s
+	}
+}
+
+// ── İçerik yönetimi ───────────────────────────────────────────────────────
+
+// ArticleAdminRow — makale satırı.
+type ArticleAdminRow struct {
+	ID      string
+	Title   string
+	Slug    string
+	Locale  string
+	State   string
+	Reading string
+	Date    string
+}
+
+// ContentPage — makale yönetimi.
+templ ContentPage(rows []ArticleAdminRow) {
+	@Layout("İçerik") {
+		<div class="app">
+			@TopBar("/content", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("İçerik", "Rehber ve makale yönetimi.", len(rows), "makale")
+						<div class="card" style="margin-top:16px">
+							if len(rows) == 0 {
+								@EmptyState("Makale yok", "İlk rehber makalesini oluşturun.", "", "")
+							} else {
+								<table class="table">
+									<thead><tr><th>Başlık</th><th>Slug</th><th>Dil</th><th>Durum</th><th>Okuma</th><th>Tarih</th><th></th></tr></thead>
+									<tbody>
+										for i, a := range rows {
+											<tr style={ "animation-delay:" + itoa2(i*24) + "ms" }>
+												<td style="font-weight:600">{ a.Title }</td>
+												<td class="mono" style="font-size:var(--fs-2xs)">{ a.Slug }</td>
+												<td><span class="badge badge--neutral">{ a.Locale }</span></td>
+												<td>
+													if a.State == "published" {
+														<span class="badge badge--low">Yayında</span>
+													} else if a.State == "draft" {
+														<span class="badge badge--warn">Taslak</span>
+													} else {
+														<span class="badge badge--neutral">Arşiv</span>
+													}
+												</td>
+												<td class="num">{ a.Reading }</td>
+												<td style="color:var(--muted);font-size:var(--fs-sm)">{ a.Date }</td>
+												<td>
+													if a.State == "draft" {
+														<button type="button" class="chip"
+															hx-post={ "/api/content/articles/" + a.ID + "/publish" }
+															hx-target="body" hx-swap="none"
+															onclick="bitToast('Yayınlandı', 'ok')">
+															Yayınla
+														</button>
+													}
+													<a class="chip" href="/guides">Görüntüle</a>
+												</td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							}
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+

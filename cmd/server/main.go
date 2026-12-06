@@ -77,7 +77,9 @@ func run() error {
 	hasher := adapters.NewArgon2Hasher()
 	pub := outbox.New(pool)
 	sessions := session.New(cfg.SessionSecret, cfg.IsProd())
-	dashboardHandler := dashadapters.NewDashboardHandler(dashboard.New(pool), sessions)
+	dashRepo := dashboard.New(pool)
+	dashboardHandler := dashadapters.NewDashboardHandler(dashRepo, sessions)
+	pagesHandler := dashadapters.NewPagesHandler(dashRepo, sessions)
 
 	// comms + evidence bağlamı
 	commsUoW := commsadapters.NewCommsUoW(pool)
@@ -175,7 +177,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler, contentHandler, contentRepo, registry, auditWriter),
+		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, pagesHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler, contentHandler, contentRepo, registry, auditWriter),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -211,7 +213,8 @@ func trustedProxies() []string {
 }
 
 func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Handler,
-	dashboardHandler *dashadapters.DashboardHandler, casesHandler *casesadapters.Handler,
+	dashboardHandler *dashadapters.DashboardHandler, pagesHandler *dashadapters.PagesHandler,
+	casesHandler *casesadapters.Handler,
 	commsHandler *commsadapters.Handler, evHandler *evadapters.EvidenceHandler,
 	legalHandler *legaladapters.Handler, fundHandler *fundadapters.Handler,
 	contentHandler *contentadapters.Handler, contentRepo *contentadapters.PgArticleRepo,
@@ -286,6 +289,17 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		r.Use(requireAuth(sessions))
 		r.Get("/dashboard", dashboardHandler.Page)
 		r.Get("/dashboard/cases", dashboardHandler.CaseSwitcher)
+
+		// liste/detay sayfaları
+		r.Get("/cases", pagesHandler.Cases)
+		r.Get("/cases/{id}", pagesHandler.CaseDetail)
+		r.Get("/applications", pagesHandler.Applications)
+		r.Get("/appointments", pagesHandler.Appointments)
+		r.Get("/messages", pagesHandler.Messages)
+		r.Get("/evidence", pagesHandler.Evidence)
+		r.Get("/legal", pagesHandler.Legal)
+		r.Get("/funding", pagesHandler.Funding)
+		r.Get("/content", pagesHandler.Content)
 
 		// denetim izi (KVKK) — yalnız yetkili kullanıcı
 		r.Get("/audit", func(w http.ResponseWriter, req *http.Request) {

@@ -217,3 +217,29 @@ test('sağlık uçları ve temel a11y', async ({ page }) => {
   // Başlık h1 olmalı
   await expect(page.locator('h1')).toHaveText('Giriş Yap');
 });
+
+
+// ── 11. Tüm sayfalar erişilebilir ve render oluyor ────────────────────────
+test('tüm panel sayfaları 200 döner ve başlık render eder', async ({ page }) => {
+  await registerAndLogin(page);
+
+  const pages: Array<[string, string]> = [
+    ['/dashboard', 'Panel'],
+    ['/cases', 'Vakalar'],
+    ['/applications', 'Başvurular'],
+    ['/appointments', 'Randevular'],
+    ['/messages', 'Mesajlar'],
+    ['/evidence', 'Delil Kasası'],
+    ['/legal', 'Hukuki Talepler'],
+    ['/funding', 'Bağış & Fon'],
+    ['/content', 'İçerik'],
+    ['/guides', 'Rehber'],
+    ['/audit', 'Denetim İzi'],
+  ];
+
+  for (const [path, heading] of pages) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(200);
+    await expect(page.locator('h1').first(), path).toContainText(heading);
+  }
+});

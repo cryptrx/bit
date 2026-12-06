@@ -1,0 +1,98 @@
+package views
+
+// ── Ortak liste/detay bileşenleri ──────────────────────────────────────────
+
+// PageHead — sayfa başlığı + sayaç.
+templ PageHead(title, subtitle string, count int, countLabel string) {
+	<header class="pagehead">
+		<div>
+			<h1>{ title }</h1>
+			if subtitle != "" {
+				<p>{ subtitle }</p>
+			}
+		</div>
+		<span class="spacer"></span>
+		if count >= 0 {
+			<span class="badge badge--neutral">{ itoa2(count) } { countLabel }</span>
+		}
+	</header>
+}
+
+// FilterRow — liste filtreleri.
+templ FilterRow(options []FilterOpt, active, baseURL string) {
+	<div class="filters" style="height:auto">
+		<div class="chips" role="group" aria-label="Filtre">
+			for _, o := range options {
+				<a class="fchip" href={ templ.URL(baseURL + "?state=" + o.Value) }
+					aria-pressed={ boolAttr(o.Value == active || (active == "" && o.Value == "")) }>
+					{ o.Label }
+				</a>
+			}
+		</div>
+	</div>
+}
+
+// FilterOpt — filtre seçeneği.
+type FilterOpt struct{ Label, Value string }
+
+// EmptyState — boş durum.
+templ EmptyState(title, hint, ctaLabel, ctaHref string) {
+	<div class="emptybox">
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+			<path d="M4 7.5h16v11H4zM4 7.5 12 12l8-4.5"></path>
+		</svg>
+		<h3>{ title }</h3>
+		if hint != "" {
+			<p>{ hint }</p>
+		}
+		if ctaLabel != "" {
+			<a class="btn" href={ templ.URL(ctaHref) }>{ ctaLabel }</a>
+		}
+	</div>
+}
+
+// StatGrid — küçük sayaç kartları.
+templ StatGrid(stats []Stat) {
+	<div class="statgrid">
+		for _, s := range stats {
+			<div class="stat">
+				<small>{ s.Label }</small>
+				<b class={ s.Tone }>{ s.Value }</b>
+				if s.Hint != "" {
+					<span>{ s.Hint }</span>
+				}
+			</div>
+		}
+	</div>
+}
+
+// Stat — sayaç.
+type Stat struct{ Label, Value, Hint, Tone string }
+
+// ProgressBar — ilerleme.
+templ ProgressBar(percent int, label string) {
+	<div class="progress" role="progressbar" aria-valuenow={ itoa2(percent) } aria-valuemin="0" aria-valuemax="100">
+		<div class="progress__fill" style={ "width:" + itoa2(percent) + "%" }></div>
+	</div>
+	if label != "" {
+		<div class="progress__label">{ label }</div>
+	}
+}
+
+// SidePanel — detay sayfalarında sağ bölüm.
+templ SidePanel(title string) {
+	<section class="card card--flat" style="padding:16px">
+		<div class="card__head" style="margin-bottom:10px">
+			<h3 style="font-size:var(--fs-lg)">{ title }</h3>
+		</div>
+		{ children... }
+	</section>
+}
+
+// KV — anahtar/değer satırı.
+templ KV(label, value string) {
+	<div class="kv">
+		<small>{ label }</small>
+		<span>{ value }</span>
+	</div>
+}
