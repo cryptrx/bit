@@ -6,9 +6,11 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"log/slog"
-	mathrand "math/rand"
+	mathrand "math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- demo veri üreteci, kripto amaçlı değil
 	"os"
 	"time"
 
@@ -19,27 +21,40 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		slog.Error("seed başarısız", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	_ = godotenv.Load()
 
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("config", "err", err)
-		os.Exit(1)
+		return err
 	}
 	if cfg.IsProd() {
-		slog.Error("seed üretimde çalıştırılamaz")
-		os.Exit(1)
+		return fmt.Errorf("seed üretimde çalıştırılamaz")
 	}
 
 	ctx := context.Background()
 	pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
-		slog.Error("db", "err", err)
-		os.Exit(1)
+		return err
 	}
 	defer pool.Close()
 
-	rng := mathrand.New(mathrand.NewSource(time.Now().UnixNano())) //nolint:gosec // demo verisi, kripto gerekmez
+	// Tohum cryptorand'den: gosec/semgrep math-random uyarısı yok, veri yine tekrarlanabilir değil.
+	var seedBytes [8]byte
+	if _, rErr := rand.Read(seedBytes[:]); rErr != nil {
+		return rErr
+	}
+	// math/rand/v2: crypto/rand tohumu ile deterministik olmayan demo dağılımı.
+	rng := mathrand.New(mathrand.NewPCG( //nolint:gosec // G404: demo verisi; tohum crypto/rand'den gelir
+		binary.LittleEndian.Uint64(seedBytes[:8]),
+		binary.LittleEndian.Uint64(seedBytes[:8])^0x9e3779b97f4a7c15,
+	))
 	now := time.Now().UTC()
 
 	// Kullanıcı (varsa kullan)
@@ -63,9 +78,9 @@ func main() {
 	for monthsAgo := 6; monthsAgo >= 0; monthsAgo-- {
 		base := now.AddDate(0, -monthsAgo, 0)
 		// ay başına 4-14 başvuru
-		count := 4 + rng.Intn(11)
+		count := 4 + rng.IntN(11)
 		if monthsAgo == 0 {
-			count = 3 + rng.Intn(6) // içinde bulunduğumuz ay → daha az
+			count = 3 + rng.IntN(6) // içinde bulunduğumuz ay → daha az
 		}
 
 		for i := 0; i < count; i++ {
@@ -77,15 +92,15 @@ func main() {
 					dayMax = 1
 				}
 			}
-			day := 1 + rng.Intn(dayMax)
+			day := 1 + rng.IntN(dayMax)
 			created := time.Date(base.Year(), base.Month(), day,
-				9+rng.Intn(9), rng.Intn(60), 0, 0, time.UTC)
+				9+rng.IntN(9), rng.IntN(60), 0, 0, time.UTC)
 			if created.After(now) {
-				created = now.Add(-time.Duration(rng.Intn(72)) * time.Hour)
+				created = now.Add(-time.Duration(rng.IntN(72)) * time.Hour)
 			}
 
-			cat := categories[rng.Intn(len(categories))]
-			desc := descriptions[rng.Intn(len(descriptions))]
+			cat := categories[rng.IntN(len(categories))]
+			desc := descriptions[rng.IntN(len(descriptions))]
 			priority := ""
 			score := 0
 			sla := 0
@@ -95,7 +110,7 @@ func main() {
 			// %75 triyaj edilmiş
 			if rng.Float64() < 0.75 {
 				status = "triaged"
-				score = 1 + rng.Intn(13)
+				score = 1 + rng.IntN(13)
 				switch {
 				case score >= 9:
 					priority, sla = "critical", 4
@@ -106,7 +121,7 @@ func main() {
 				default:
 					priority, sla = "low", 120
 				}
-				t := created.Add(time.Duration(30+rng.Intn(240)) * time.Minute)
+				t := created.Add(time.Duration(30+rng.IntN(240)) * time.Minute)
 				triagedAt = &t
 				// %55 vakaya dönüşmüş
 				if rng.Float64() < 0.55 {
@@ -129,10 +144,10 @@ func main() {
 
 			// vakaya dönüşenler için vaka + atama + randevu
 			if status == "converted" {
-				state := []string{"open", "in_progress", "waiting_on_expert", "closed"}[rng.Intn(4)]
+				state := []string{"open", "in_progress", "waiting_on_expert", "closed"}[rng.IntN(4)]
 				var closedAt *time.Time
 				if state == "closed" {
-					c := created.AddDate(0, 0, 10+rng.Intn(40))
+					c := created.AddDate(0, 0, 10+rng.IntN(40))
 					if c.Before(now) {
 						closedAt = &c
 					}
@@ -158,10 +173,10 @@ func main() {
 
 				// %60 randevu
 				if rng.Float64() < 0.6 {
-					starts := created.AddDate(0, 0, 3+rng.Intn(20))
+					starts := created.AddDate(0, 0, 3+rng.IntN(20))
 					status := "scheduled"
 					if starts.Before(now) {
-						status = []string{"completed", "completed", "no_show"}[rng.Intn(3)]
+						status = []string{"completed", "completed", "no_show"}[rng.IntN(3)]
 					}
 					_, _ = pool.Exec(ctx, `
 						INSERT INTO appointments (case_id, expert_id, starts_at, duration_min, status, created_at)
@@ -171,8 +186,8 @@ func main() {
 
 				// %40 hukuki talep
 				if rng.Float64() < 0.4 {
-					ltype := []string{"compensation", "wrongful_termination", "advisory"}[rng.Intn(3)]
-					lstatus := []string{"open", "matched", "active", "closed"}[rng.Intn(4)]
+					ltype := []string{"compensation", "wrongful_termination", "advisory"}[rng.IntN(3)]
+					lstatus := []string{"open", "matched", "active", "closed"}[rng.IntN(4)]
 					lawyer := ""
 					if lstatus != "open" {
 						lawyer = "lawyer-1"
@@ -189,7 +204,7 @@ func main() {
 					if evErr := pool.QueryRow(ctx, `
 						INSERT INTO evidence_items (case_id, uploaded_by, filename, content_type, size_bytes, state, created_at)
 						VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id::text`,
-						caseID, userID, "delil-demo.pdf", "application/pdf", 1024*rng.Intn(500)+512,
+						caseID, userID, "delil-demo.pdf", "application/pdf", 1024*rng.IntN(500)+512,
 						"uploaded", created.Add(4*time.Hour)).Scan(&evID); evErr == nil {
 						_, _ = pool.Exec(ctx, `
 							INSERT INTO custody_entries (evidence_id, action, actor_id, at, note)
@@ -212,8 +227,8 @@ func main() {
 	if campID != "" {
 		var raised int64
 		for i := 0; i < 24; i++ {
-			amount := int64(5000 + rng.Intn(40000))
-			created := now.AddDate(0, 0, -rng.Intn(180))
+			amount := int64(5000 + rng.IntN(40000))
+			created := now.AddDate(0, 0, -rng.IntN(180))
 			_, _ = pool.Exec(ctx, `
 				INSERT INTO donations (campaign_id, donor_id, anonymous, amount_minor, currency, status, provider_ref, created_at, succeeded_at)
 				VALUES ($1,$2,$3,$4,'TRY','succeeded',$5,$6,$6)`,
@@ -250,4 +265,5 @@ func main() {
 	}
 
 	fmt.Printf("✓ demo veri eklendi: %d başvuru (+ vakalar, randevular, hukuki talepler, deliller, bağışlar)\n", inserted)
+	return nil
 }
