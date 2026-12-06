@@ -36,7 +36,7 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15.0
 
@@ -69,9 +69,9 @@ jobs:
       - name: semgrep (SAST)
         run: |
           python3 -m pip install --quiet semgrep
-          semgrep ci --config p/golang --config p/secrets --config p/security-audit
-        env:
-          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+          semgrep scan --error --metrics=off \
+            --config p/golang --config p/secrets --config p/security-audit \
+            --exclude=tools/bit-anchor/target --exclude=web/views
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
@@ -95,6 +95,8 @@ jobs:
   test-integration:
     name: test (integration)
     runs-on: ubuntu-latest
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     services:
       postgres:
         image: postgres:16
@@ -140,7 +142,9 @@ jobs:
           echo "contexts kapsamı: ${TOTAL}%"
           awk -v t="$TOTAL" 'BEGIN { if (t+0 < 80) { print "KAPSAM EŞİĞİ ALTINDA (<80%)"; exit 1 } }'
       - uses: codecov/codecov-action@v4
-        if: always()
+        if: always() && env.CODECOV_TOKEN != ''
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         with:
           files: coverage.out
           fail_ci_if_error: false

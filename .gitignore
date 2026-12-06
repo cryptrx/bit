@@ -26,9 +26,9 @@ test-results/
 
 # --- Veri ---
 *.sqlite3
-*.sql
 *.dump
 *.backup
+database-backups/
 media/
 staticfiles/
 logs/
