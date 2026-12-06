@@ -32,7 +32,9 @@ func New(secret string, secure bool) *Manager {
 func (m *Manager) Set(w http.ResponseWriter, userID string) {
 	payload := base64.RawURLEncoding.EncodeToString([]byte(userID))
 	sig := m.sign(payload)
-	//nolint:gosec // Secure, üretimde config'ten true gelir
+	// Secure değeri config'ten gelir (üretimde true); dinamik olduğu için semgrep göremez.
+	//nolint:gosec // Secure config'ten gelir (üretimde true)
+	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
 		Value:    payload + "." + sig,
@@ -67,7 +69,8 @@ func (m *Manager) Get(r *http.Request) (string, bool) {
 
 // Clear — oturumu siler.
 func (m *Manager) Clear(w http.ResponseWriter) {
-	//nolint:gosec // Secure, üretimde config'ten true gelir
+	//nolint:gosec // Secure config'ten gelir (üretimde true)
+	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: "", Path: "/", HttpOnly: true,
 		Secure: m.secure, SameSite: http.SameSiteLaxMode, MaxAge: -1,

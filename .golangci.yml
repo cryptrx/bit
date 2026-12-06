@@ -1,4 +1,4 @@
-# golangci-lint — CI'da bloklayıcı
+# golangci-lint v2 — CI'da bloklayıcı
 version: "2"
 
 run:
@@ -8,11 +8,6 @@ run:
 linters:
   default: standard
   enable:
-    - errcheck
-    - govet
-    - ineffassign
-    - staticcheck
-    - unused
     - bodyclose
     - errorlint
     - exhaustive
@@ -28,7 +23,6 @@ linters:
     - unconvert
     - unparam
     - whitespace
-
   settings:
     govet:
       enable-all: true
@@ -43,21 +37,18 @@ linters:
       rules:
         - name: exported
         - name: var-naming
+  exclusions:
+    # templ üretimi "Code generated" başlığı taşır → otomatik dışlanır
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
+          - unparam
+          - noctx
 
 formatters:
   enable:
     - gofmt
     - goimports
-
-issues:
-  exclude-rules:
-    # Testlerde gosec gürültüsü
-    - path: _test\.go
-      linters:
-        - gosec
-        - errcheck
-        - unparam
-    # Üretilen templ kodu
-    - path: _templ\.go
-      linters:
-        - all
