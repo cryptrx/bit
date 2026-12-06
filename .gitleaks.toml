@@ -1,0 +1,25 @@
+# gitleaks yapılandırması — gerçek sırları yakala, test verisini atla.
+title = "bit secrets policy"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixture'ları ve yerel .env (git'te izlenmez)"
+paths = [
+    '''(^|/)\.env(\..*)?$''',
+    '''_test\.go$''',
+    '''internal/config/config_test\.go$''',
+    '''internal/contexts/evidence/application/usecases_test\.go$''',
+    '''internal/contexts/evidence/adapters/http_test\.go$''',
+    '''internal/contexts/evidence/adapters/sealer_test\.go$''',
+]
+
+# Testlerde bilinçli olarak kullanılan sahte değerler
+regexes = [
+    '''0123456789abcdef0123456789abcdef''',
+    '''fedcba9876543210fedcba9876543210''',
+    '''a{64,128}''',
+    '''b{64}''',
+    '''dev-only-change-me[^\s"]*''',
+]

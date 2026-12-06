@@ -66,6 +66,8 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_CONFIG_TOML: .gitleaks.toml
       - name: semgrep kur
         run: |
           python3 -m pip install --user --quiet --break-system-packages semgrep
@@ -126,6 +128,9 @@ jobs:
           go-version-file: ${{ env.GO_VERSION_FILE }}
           cache: true
       - run: go run github.com/a-h/templ/cmd/templ@v0.3.1100 generate
+      - name: rust bit-anchor derle (evidence entegrasyonu için)
+        run: |
+          cargo build --release --manifest-path tools/bit-anchor/Cargo.toml
       - name: migration uygula (goose)
         run: |
           go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
