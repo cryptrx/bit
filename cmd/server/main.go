@@ -23,8 +23,12 @@ import (
 	commsapp "github.com/cryptrx/bit/internal/contexts/comms/application"
 	evadapters "github.com/cryptrx/bit/internal/contexts/evidence/adapters"
 	evapp "github.com/cryptrx/bit/internal/contexts/evidence/application"
+	fundadapters "github.com/cryptrx/bit/internal/contexts/funding/adapters"
+	fundapp "github.com/cryptrx/bit/internal/contexts/funding/application"
 	"github.com/cryptrx/bit/internal/contexts/identity/adapters"
 	"github.com/cryptrx/bit/internal/contexts/identity/application"
+	legaladapters "github.com/cryptrx/bit/internal/contexts/legal/adapters"
+	legalapp "github.com/cryptrx/bit/internal/contexts/legal/application"
 	"github.com/cryptrx/bit/internal/db"
 	"github.com/cryptrx/bit/internal/platform/clientip"
 	"github.com/cryptrx/bit/internal/platform/dashboard"
@@ -90,6 +94,24 @@ func run() error {
 		evRepo,
 	)
 
+	// legal + funding bağlamı
+	legalUoW := legaladapters.NewUoW(pool)
+	fundUoW := fundadapters.NewUoW(pool)
+	legalClock := legalapp.NewClock()
+	fundClock := fundapp.NewClock()
+	legalHandler := legaladapters.NewHandler(
+		legalapp.NewCreateRequest(legalUoW, legalClock),
+		legalapp.NewMatchLawyer(legalUoW, legaladapters.NewStaticLawyers(), legalClock),
+		legalapp.NewCloseRequest(legalUoW, legalClock),
+		legaladapters.NewPgRequestRepo(pool),
+	)
+	fundHandler := fundadapters.NewHandler(
+		fundapp.NewCreateCampaign(fundUoW, fundClock),
+		fundapp.NewDonate(fundUoW, fundClock),
+		fundapp.NewRefundDonation(fundUoW, fundClock),
+		fundadapters.NewPgCampaignRepo(pool),
+	)
+
 	// cases bağlamı
 	casesUoW := casesadapters.NewUoW(pool)
 	clock := caseapp.NewClock()
@@ -113,7 +135,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler),
+		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -150,7 +172,8 @@ func trustedProxies() []string {
 
 func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Handler,
 	dashboardHandler *dashadapters.DashboardHandler, casesHandler *casesadapters.Handler,
-	commsHandler *commsadapters.Handler, evHandler *evadapters.EvidenceHandler) http.Handler {
+	commsHandler *commsadapters.Handler, evHandler *evadapters.EvidenceHandler,
+	legalHandler *legaladapters.Handler, fundHandler *fundadapters.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(clientip.Middleware(trustedProxies()))
@@ -206,6 +229,16 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		r.Post("/api/evidence", evHandler.Upload)
 		r.Post("/api/evidence/{id}/seal", evHandler.Seal)
 		r.Post("/api/evidence/{id}/verify", evHandler.Verify)
+
+		r.Post("/api/legal/requests", legalHandler.Create)
+		r.Get("/api/legal/requests", legalHandler.List)
+		r.Post("/api/legal/requests/{id}/match", legalHandler.Match)
+		r.Post("/api/legal/requests/{id}/close", legalHandler.Close)
+
+		r.Post("/api/funding/campaigns", fundHandler.CreateCampaign)
+		r.Get("/api/funding/campaigns", fundHandler.ListCampaigns)
+		r.Post("/api/funding/campaigns/{slug}/donations", fundHandler.Donate)
+		r.Post("/api/funding/donations/{id}/refund", fundHandler.Refund)
 	})
 
 	return r
