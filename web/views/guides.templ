@@ -13,7 +13,7 @@ type ArticleCard struct {
 // GuidePage — kamuya açık rehber listesi (çok dilli).
 templ GuidePage(articles []ArticleCard, locale string) {
 	@Layout(guideTitle(locale)) {
-		@TopBar("/guides", "")
+		@TopBar("/guides", "", 0)
 		<main class="shell">
 			<header style="margin-bottom:24px">
 				<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -68,20 +68,6 @@ templ GuidePage(articles []ArticleCard, locale string) {
 			}
 		</main>
 	}
-}
-
-func itoa2(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [12]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
 
 func guideTitle(locale string) string {

@@ -1,6 +1,11 @@
 package views
 
-// Layout — tüm sayfaların ortak iskeleti (HTMX + tema).
+import (
+	"fmt"
+	"strings"
+)
+
+// Layout — tüm sayfaların ortak iskeleti (HTMX + tema + etkileşim).
 templ Layout(title string) {
 	<!DOCTYPE html>
 	<html lang="tr" data-theme="light">
@@ -13,7 +18,6 @@ templ Layout(title string) {
 			<link rel="stylesheet" href="/static/css/app.css"/>
 			<script src="https://unpkg.com/htmx.org@2.0.4"></script>
 			<script>
-				// tema: localStorage → data-theme (ilk boyamadan önce)
 				(function () {
 					try {
 						var t = localStorage.getItem('bit-theme');
@@ -24,22 +28,16 @@ templ Layout(title string) {
 		</head>
 		<body>
 			{ children... }
-			<script>
-				function bitToggleTheme() {
-					var el = document.documentElement;
-					var next = el.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-					el.setAttribute('data-theme', next);
-					try { localStorage.setItem('bit-theme', next); } catch (e) {}
-				}
-			</script>
+			<div class="toasts" role="status" aria-live="polite"></div>
+			<script src="/static/js/app.js"></script>
 		</body>
 	</html>
 }
 
-// TopBar — üst gezinme.
-templ TopBar(active string, userID string) {
+// TopBar — üst gezinme + arama + bildirim + tema.
+templ TopBar(active string, userID string, alerts int) {
 	<header class="top">
-		<a class="brand" href="/dashboard">
+		<a class="brand" href="/dashboard" aria-label="bit panel">
 			<span class="brand__dot"></span>
 			<span>bit</span>
 		</a>
@@ -48,9 +46,27 @@ templ TopBar(active string, userID string) {
 			@navLink("/cases", "Vakalar", active)
 			@navLink("/applications", "Başvurular", active)
 			@navLink("/appointments", "Randevular", active)
+			@navLink("/guides", "Rehber", active)
 			@navLink("/audit", "Denetim", active)
 		</nav>
 		<div class="top__right">
+			<button class="searchbtn" type="button" onclick="bitOpenCmdk()" aria-label="Komut paleti aç">
+				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+					<circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>
+				</svg>
+				<span>Ara</span>
+				<kbd>⌘K</kbd>
+			</button>
+			if alerts > 0 {
+				<button class="iconbtn" type="button" aria-label={"Bildirimler, " + itoa2(alerts) + " uyarı"} onclick="bitToast('Bekleyen: ' + { itoa2(alerts) } + ' uyarı', 'err')">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.7 21a2 2 0 0 1-3.4 0"></path></svg>
+					<span class="iconbtn__badge">{ itoa2(alerts) }</span>
+				</button>
+			} else {
+				<button class="iconbtn" type="button" aria-label="Bildirim yok" onclick="bitToast('Yeni bildirim yok', 'ok')">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.7 21a2 2 0 0 1-3.4 0"></path></svg>
+				</button>
+			}
 			<button class="iconbtn" type="button" onclick="bitToggleTheme()" aria-label="Tema değiştir">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
 			</button>
@@ -129,4 +145,57 @@ func initials(s string) string {
 		return string(r[0])
 	}
 	return string(r[:1])
+}
+
+// sparkPath — []float64 → SVG path (0..100 x, 0..30 y, ters y).
+func sparkPath(points []float64) string {
+	if len(points) < 2 {
+		return "M0,15 L100,15"
+	}
+	minV, maxV := points[0], points[0]
+	for _, v := range points {
+		if v < minV {
+			minV = v
+		}
+		if v > maxV {
+			maxV = v
+		}
+	}
+	span := maxV - minV
+	if span == 0 {
+		span = 1
+	}
+	var b strings.Builder
+	for i, v := range points {
+		x := float64(i) / float64(len(points)-1) * 100
+		y := 26 - (v-minV)/span*22 + 2
+		if i == 0 {
+			fmt.Fprintf(&b, "M%.1f,%.1f", x, y)
+		} else {
+			fmt.Fprintf(&b, " L%.1f,%.1f", x, y)
+		}
+	}
+	return b.String()
+}
+
+func itoa2(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }

@@ -1,0 +1,423 @@
+package views
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+// ── Zaman çizelgesi (yatay ay şeritleri) ───────────────────────────────────
+
+// TrackMonth — görünüm için ay bloğu.
+type TrackMonth struct {
+	Key      string
+	Label    string
+	Weeks    string
+	Tone     string
+	Count    int
+	Events   []TrackEvent
+	Readings []TrackReading
+}
+
+// TrackEvent — sol kolon hapı.
+type TrackEvent struct {
+	Kind  string
+	Label string
+	Count string
+	Tone  string
+}
+
+// TrackReading — grafik kartı.
+type TrackReading struct {
+	Title    string
+	Days     []float64
+	DayLabels []string
+	Average  float64
+	Delta    float64
+	BandLow  float64
+	BandHigh float64
+	ScaleMax float64
+}
+
+// svgY — değeri viewBox yüksekliğine çevir (0..64, ters).
+func svgY(v, maxV float64) float64 {
+	if maxV <= 0 {
+		return 64
+	}
+	ratio := v / maxV
+	if ratio > 1 {
+		ratio = 1
+	}
+	if ratio < 0 {
+		ratio = 0
+	}
+	return 60 - ratio*52
+}
+
+// smoothPath — Catmull-Rom → bezier yumuşatma (Kurato'nun C eğrileri gibi).
+func smoothPath(points [][2]float64) string {
+	n := len(points)
+	if n == 0 {
+		return ""
+	}
+	if n == 1 {
+		return fmt.Sprintf("M%.2f,%.2f", points[0][0], points[0][1])
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "M%.2f,%.2f", points[0][0], points[0][1])
+	for i := 0; i < n-1; i++ {
+		p0 := points[max0(i-1)]
+		p1 := points[i]
+		p2 := points[i+1]
+		p3 := points[minN(i+2, n)]
+		// kontrol noktaları (1/6 gerilim)
+		c1x := p1[0] + (p2[0]-p0[0])/6
+		c1y := p1[1] + (p2[1]-p0[1])/6
+		c2x := p2[0] - (p3[0]-p1[0])/6
+		c2y := p2[1] - (p3[1]-p1[1])/6
+		fmt.Fprintf(&b, " C%.2f,%.2f %.2f,%.2f %.2f,%.2f", c1x, c1y, c2x, c2y, p2[0], p2[1])
+	}
+	return b.String()
+}
+
+func max0(i int) int {
+	if i < 0 {
+		return 0
+	}
+	return i
+}
+
+func minN(i, n int) int {
+	if i >= n {
+		return n - 1
+	}
+	return i
+}
+
+// linePoints — değerleri (x,y) noktalarına çevir (4..196 x, viewBox 200x64).
+func linePoints(values []float64, scaleMax float64) [][2]float64 {
+	n := len(values)
+	pts := make([][2]float64, n)
+	for i, v := range values {
+		x := 4.0
+		if n > 1 {
+			x = 4 + float64(i)/float64(n-1)*192
+		}
+		pts[i] = [2]float64{x, svgY(v, scaleMax)}
+	}
+	return pts
+}
+
+// areaPath — çizgiyi alta kapat (hill).
+func areaPath(values []float64, scaleMax float64) string {
+	line := smoothPath(linePoints(values, scaleMax))
+	if line == "" {
+		return ""
+	}
+	return line + " L196,64 L4,64 Z"
+}
+
+// ribbonPath — iki çizgi arasını doldur (üst + alt ters).
+func ribbonPath(upper, lower []float64, scaleMax float64) string {
+	if len(upper) == 0 || len(lower) == 0 {
+		return ""
+	}
+	up := smoothPath(linePoints(upper, scaleMax))
+	rev := make([]float64, len(lower))
+	for i := range lower {
+		rev[i] = lower[len(lower)-1-i]
+	}
+	low := smoothPath(linePoints(rev, scaleMax))
+	if up == "" || low == "" {
+		return ""
+	}
+	// ters çizginin başlangıç M'sini kaldır
+	low = strings.TrimPrefix(low, "M")
+	low = strings.Replace(low, "M", " L", 1)
+	return up + " L" + strings.Replace(low, ",", ",", 1) + " Z"
+}
+
+// bandPct — hedef bandın (top, height) yüzdesi.
+func bandPct(low, high, scaleMax float64) (top, height float64) {
+	if scaleMax <= 0 {
+		return 0, 0
+	}
+	hi := math.Min(high/scaleMax, 1)
+	lo := math.Max(low/scaleMax, 0)
+	top = (1 - hi) * 100
+	height = (hi - lo) * 100
+	if height < 0 {
+		height = 0
+	}
+	return top, height
+}
+
+// SeriesView — bir ay kartı için hesaplanmış grafik.
+type SeriesView struct {
+	Title     string
+	HillPath  string
+	EdgePath  string
+	RibbonPath string
+	BandTop   float64
+	BandHeight float64
+	Days      []float64
+	DayLabels []string
+	Average   float64
+	Delta     float64
+	ScaleMax  float64
+	MarkPct   float64
+}
+
+// buildSeries — TrackReading → SeriesView.
+func buildSeries(r TrackReading) SeriesView {
+	scaleMax := r.ScaleMax
+	if scaleMax <= 0 {
+		maxV := 0.0
+		for _, v := range r.Days {
+			if v > maxV {
+				maxV = v
+			}
+		}
+		// ölçek: verinin %25 üstü ya da hedef bandın %60 üstü (hangisi büyükse)
+		scaleMax = maxV * 1.25
+		if band := r.BandHigh * 1.6; band > scaleMax {
+			scaleMax = band
+		}
+		if scaleMax < 2 {
+			scaleMax = 2
+		}
+	}
+	// üst çizgi = değer; alt çizgi = hedef bandın altı (sapma şeridi)
+	lower := make([]float64, len(r.Days))
+	for i := range r.Days {
+		lower[i] = math.Min(r.Days[i], r.BandLow)
+	}
+	top, h := bandPct(r.BandLow, r.BandHigh, scaleMax)
+
+	edge := smoothPath(linePoints(r.Days, scaleMax))
+	return SeriesView{
+		Title:      r.Title,
+		HillPath:   areaPath(r.Days, scaleMax),
+		EdgePath:   edge,
+		RibbonPath: ribbonPath(r.Days, lower, scaleMax),
+		BandTop:    top,
+		BandHeight: h,
+		Days:       r.Days,
+		DayLabels:  r.DayLabels,
+		Average:    r.Average,
+		Delta:      r.Delta,
+		ScaleMax:   scaleMax,
+		MarkPct:    50,
+	}
+}
+
+// eventIcon — olay türüne göre SVG yolu.
+func eventIcon(kind string) string {
+	switch kind {
+	case "case":
+		return "M4 7.5h16v11H4zM4 7.5 12 12l8-4.5"
+	case "appointment":
+		return "M5 4.5h14v16H5zM9 4.5V3.2h6v1.3M8.5 10h7M8.5 13.5h7M8.5 17h4"
+	case "legal":
+		return "M12 4v16M7 20.5h10M5 7.5h14M5 7.5 2.8 13a2.3 2.3 0 0 0 4.4 0zM19 7.5 16.8 13a2.3 2.3 0 0 0 4.4 0z"
+	case "evidence":
+		return "M12 3.5 4.5 7v6c0 4.5 3.2 6.6 7.5 7.5 4.3-.9 7.5-3 7.5-7.5V7z M9 12l2 2 4-4"
+	case "message":
+		return "M4 5.5h16v11H9l-5 4z"
+	default:
+		return "M12 4v16M8 12h8"
+	}
+}
+
+// TimelineTrack — yatay ay şeritli çizelge.
+templ TimelineTrack(months []TrackMonth) {
+	<div class="tltrack-wrap">
+		<div class="tl__track" id="tl-track">
+			for i, m := range months {
+				@TrackMonthBlock(i, m, i == len(months)-1)
+			}
+		</div>
+	</div>
+}
+
+// TrackMonthBlock — tek ay bloğu.
+templ TrackMonthBlock(idx int, m TrackMonth, isLast bool) {
+	<section class={"tlm", "tone-" + m.Tone} aria-label={ m.Label + " " + m.Weeks } data-month={ m.Key } style={ "--i: " + itoa2(idx) }>
+		<!-- üst segment çizgisi -->
+		<i class={"tlm__seg", "tone-" + m.Tone} aria-hidden="true"></i>
+
+		<!-- ray düğümü -->
+		<button type="button" class={"tlm__node", "is-" + m.Tone}
+			aria-label={ m.Label + ": " + itoa2(m.Count) + " kayıt" }
+			onclick="bitToast('{ m.Label } · { itoa2(m.Count) } kayıt')">
+			<svg class="tlm__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+				<path d="M4 7.5h16v11H4zM4 7.5 12 12l8-4.5"></path>
+			</svg>
+		</button>
+
+		<span class="tlm__rail" aria-hidden="true"></span>
+
+		<!-- hafta değiştirici -->
+		<div class="tlm__wk" role="group" aria-label={ m.Label + ": hangi iki hafta" }>
+			<button type="button" aria-label="Hafta 1–2" aria-pressed="true" disabled="disabled">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 14.5 6-6 6 6"></path></svg>
+			</button>
+			<button type="button" aria-label="Hafta 3–4" aria-pressed="false"
+				onclick="bitToast('{ m.Label } · Hafta 3–4 dönemi')">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9.5 6 6 6-6"></path></svg>
+			</button>
+		</div>
+
+		<!-- bağlantı telleri -->
+		<svg class="tlm__wires" aria-hidden="true">
+			<path d="M23,28 H118 Q130,28 130,40 V60"></path>
+			if len(m.Readings) > 0 {
+				<path d="M130,60 V60 Q130,72 142,72 H150" class={ "wire-" + m.Tone }></path>
+			}
+			if len(m.Events) > 0 {
+				<path d="M23,88 H60"></path>
+			}
+		</svg>
+
+		<div class="tlm__body">
+			<div class="tlm__left">
+				<header class="tlm__label">
+					<b>{ m.Label }</b>
+					<small>
+						<i class={ "dot", "tone-" + m.Tone }></i>
+						{ m.Weeks }
+					</small>
+				</header>
+				for _, ev := range m.Events {
+					<button type="button" class="mpill" data-kind={ ev.Kind }
+						onclick="bitToast('{ ev.Label }: { ev.Count } kayıt')">
+						<span class="mpill__ico">
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+								<path d={ eventIcon(ev.Kind) }></path>
+							</svg>
+						</span>
+						<span class="mpill__name">{ ev.Label }</span>
+						<span class="mpill__x">{ ev.Count }</span>
+					</button>
+				}
+			</div>
+			<div class="tlm__right">
+				for _, r := range m.Readings {
+					@ReadingCard(r)
+				}
+			</div>
+		</div>
+	</section>
+}
+
+// ReadingCard — bant + tepe + şerit + kenar grafiği.
+templ ReadingCard(r TrackReading) {
+	@readingCardInner(buildSeries(r))
+}
+
+templ readingCardInner(s SeriesView) {
+	<article class="card tlcard" data-kind="reading" data-series={ seriesJSON(s) }>
+		<header class="tlcard__head">
+			<h3>{ s.Title }</h3>
+			<span class="tlcard__ico" aria-hidden="true">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+					<path d="M4 18 9 12l4 3 7-9"></path><path d="M4 21h16"></path>
+				</svg>
+			</span>
+		</header>
+
+		<div class="rc__plot" tabindex="0" role="slider"
+			aria-label={ s.Title + " günlük" }
+			aria-valuemin="0" aria-valuemax={ itoa2(int(s.ScaleMax)) }
+			aria-valuenow={ itoa2(int(s.Average)) }>
+			<span class="rc__chart" aria-hidden="true">
+				<span class="rc__band" style={ bandStyle(s) }></span>
+				<svg viewBox="0 0 200 64" preserveAspectRatio="none">
+					<path class="rc__hill" d={ s.HillPath }></path>
+					<path class="rc__ribbon" d={ s.RibbonPath }></path>
+					<path class="rc__edge" d={ s.EdgePath }></path>
+				</svg>
+			</span>
+			<span class="rc__mark" style={ "left: " + ftoa(s.MarkPct) + "%" }>
+				<small>{ s.DayLabels[0] }</small>
+				<i></i>
+				<span class="rc__tip">
+					<b>{ ftoa(s.Days[0]) }</b>
+				</span>
+			</span>
+		</div>
+
+		<footer class="rc__foot">
+			<span>Ortalama: { ftoa(s.Average) }</span>
+			if s.Delta > 0.05 {
+				<span class="rc__delta bad">+{ ftoa(s.Delta) }▲</span>
+			} else if s.Delta < -0.05 {
+				<span class="rc__delta good">−{ ftoa(-s.Delta) }▼</span>
+			} else {
+				<span class="rc__delta muted">±0</span>
+			}
+		</footer>
+	</article>
+}
+
+// seriesJSON — hover için seri verisi (JSON).
+func seriesJSON(s SeriesView) string {
+	days := make([]string, len(s.Days))
+	for i, v := range s.Days {
+		days[i] = ftoa(v)
+	}
+	labels := make([]string, len(s.DayLabels))
+	for i, l := range s.DayLabels {
+		labels[i] = "\"" + l + "\""
+	}
+	return "{\"Days\":[" + strings.Join(days, ",") + "],\"DayLabels\":[" + strings.Join(labels, ",") + "]}"
+}
+
+// bandStyle — hedef bant konumu.
+func bandStyle(s SeriesView) string {
+	return "top: " + ftoa(s.BandTop) + "%; height: " + ftoa(s.BandHeight) + "%"
+}
+
+// ftoa — 1 ondalık.
+func ftoa(v float64) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "0"
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(fmt.Sprintf("%.1f", v), "0"), ".")
+}
+
+// ScrubBar — alt ay kaydırıcısı.
+templ ScrubBar(months []TrackMonth) {
+	<div class="scrub">
+		<span class="scrub__label">Zaman</span>
+		<div class="scrub__bar" role="group" aria-label="Ay seçici">
+			<div class="scrub__cells">
+				for i, m := range months {
+					<button type="button" class="scrub__cell" data-idx={ itoa2(i) }
+						aria-label={ m.Label + ": " + itoa2(m.Count) + " başvuru" }
+						onclick="bitScrollToMonth({ itoa2(i) })">
+						<small>{ m.Label }</small>
+						<span class="scrub__icons">
+							if m.Count > 0 {
+								<i class={"scrub__ico", "tone-" + m.Tone}>
+									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+										<path d="M4 7.5h16v11H4zM4 7.5 12 12l8-4.5"></path>
+									</svg>
+									<b>{ itoa2(m.Count) }</b>
+								</i>
+							}
+							for _, ev := range m.Events {
+								<i class="scrub__ico">
+									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+										<path d={ eventIcon(ev.Kind) }></path>
+									</svg>
+								</i>
+							}
+						</span>
+					</button>
+				}
+			</div>
+			<span class="scrub__track" aria-hidden="true"><span class="scrub__thumb"></span></span>
+		</div>
+	</div>
+}

@@ -14,7 +14,7 @@ type AuditRow struct {
 // AuditPage — denetim izi paneli.
 templ AuditPage(rows []AuditRow, total int, valid bool, brokenAt int64) {
 	@Layout("Denetim İzi") {
-		@TopBar("/audit", "")
+		@TopBar("/audit", "", 0)
 		<main class="shell">
 			<header style="margin-bottom:20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
 				<div>

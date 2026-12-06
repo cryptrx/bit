@@ -50,7 +50,7 @@ func AuditPage(rows []AuditRow, total int, valid bool, brokenAt int64) templ.Com
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = TopBar("/audit", "").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = TopBar("/audit", "", 0).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

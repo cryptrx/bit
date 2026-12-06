@@ -49,7 +49,7 @@ func GuidePage(articles []ArticleCard, locale string) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = TopBar("/guides", "").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = TopBar("/guides", "", 0).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -252,20 +252,6 @@ func GuidePage(articles []ArticleCard, locale string) templ.Component {
 		}
 		return nil
 	})
-}
-
-func itoa2(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [12]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
 
 func guideTitle(locale string) string {
