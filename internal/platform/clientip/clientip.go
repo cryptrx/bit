@@ -40,7 +40,7 @@ func resolve(r *http.Request, trusted []*net.IPNet) string {
 		return ""
 	}
 	parts := strings.Split(xff, ",")
-	// Sağdan sola: ilk güvenilmez adres gerçek istemcidir.
+	// Sağdan sola: güvenilmez ilk IP gerçek istemcidir.
 	for i := len(parts) - 1; i >= 0; i-- {
 		candidate := strings.TrimSpace(parts[i])
 		ip := net.ParseIP(candidate)
