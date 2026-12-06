@@ -10,6 +10,7 @@ import (
 
 	"github.com/cryptrx/bit/internal/contexts/funding/application"
 	"github.com/cryptrx/bit/internal/contexts/funding/domain"
+	"github.com/cryptrx/bit/internal/platform/receipt"
 )
 
 // Handler — funding uçları.
@@ -18,6 +19,13 @@ type Handler struct {
 	donate *application.Donate
 	refund *application.RefundDonation
 	camps  application.CampaignRepository
+	dons   application.DonationRepository
+}
+
+// SetDonationRepo — makbuz için bağış deposu (opsiyonel bağımlılık).
+func (h *Handler) SetDonationRepo(repo application.DonationRepository) *Handler {
+	h.dons = repo
+	return h
 }
 
 // NewHandler — enjeksiyon.
@@ -144,6 +152,50 @@ func (h *Handler) ListCampaigns(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(out), "items": out})
+}
+
+// Receipt — GET /api/funding/donations/{id}/receipt (PDF makbuz)
+func (h *Handler) Receipt(w http.ResponseWriter, r *http.Request) {
+	if h.dons == nil {
+		writeErr(w, http.StatusNotImplemented, "makbuz deposu yapılandırılmadı")
+		return
+	}
+	d, err := h.dons.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "bağış bulunamadı")
+		return
+	}
+	if d.Status != domain.DonationSucceeded && d.Status != domain.DonationRefunded {
+		writeErr(w, http.StatusConflict, "yalnız tamamlanmış bağış için makbuz")
+		return
+	}
+
+	// kampanya adı
+	campaignName := d.CampaignID
+	if camp, getErr := h.camps.Get(r.Context(), d.CampaignID); getErr == nil {
+		campaignName = camp.Title
+	}
+
+	receiptNo := "RCP-" + d.ID
+	if len(receiptNo) > 20 {
+		receiptNo = receiptNo[:20]
+	}
+
+	pdf := receipt.PDF(receipt.Donation{
+		ReceiptNo:   receiptNo,
+		Campaign:    campaignName,
+		AmountMinor: d.AmountMinor,
+		Currency:    d.Currency,
+		DonorName:   d.DonorID,
+		Anonymous:   d.Anonymous,
+		ProviderRef: d.ProviderRef,
+		CreatedAt:   d.CreatedAt,
+	})
+
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="makbuz-`+receiptNo+`.pdf"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(pdf)
 }
 
 func parseForm(w http.ResponseWriter, r *http.Request) error {

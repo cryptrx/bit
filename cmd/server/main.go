@@ -126,7 +126,7 @@ func run() error {
 		fundapp.NewDonate(fundUoW, fundClock),
 		fundapp.NewRefundDonation(fundUoW, fundClock),
 		fundadapters.NewPgCampaignRepo(pool),
-	)
+	).SetDonationRepo(fundadapters.NewPgDonationRepo(pool))
 
 	// cases bağlamı
 	casesUoW := casesadapters.NewUoW(pool)
@@ -323,6 +323,7 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		r.Get("/api/funding/campaigns", fundHandler.ListCampaigns)
 		r.Post("/api/funding/campaigns/{slug}/donations", fundHandler.Donate)
 		r.Post("/api/funding/donations/{id}/refund", fundHandler.Refund)
+		r.Get("/api/funding/donations/{id}/receipt", fundHandler.Receipt)
 
 		r.Post("/api/content/articles", contentHandler.Create)
 		r.Get("/api/content/articles", contentHandler.List)
