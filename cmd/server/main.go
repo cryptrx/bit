@@ -38,6 +38,7 @@ import (
 	"github.com/cryptrx/bit/internal/platform/dashboard"
 	dashadapters "github.com/cryptrx/bit/internal/platform/dashboard/adapters"
 	"github.com/cryptrx/bit/internal/platform/metrics"
+	"github.com/cryptrx/bit/internal/platform/notify"
 	"github.com/cryptrx/bit/internal/platform/outbox"
 	"github.com/cryptrx/bit/internal/platform/outboxdispatch"
 	"github.com/cryptrx/bit/internal/platform/session"
@@ -149,11 +150,15 @@ func run() error {
 		sessions,
 	)
 
-	// outbox dispatcher (arka plan işçisi)
+	// bildirim adaptörü: yerelde log; üretimde SMTP/SMS adaptörü
+	notifier := notify.Notifier(notify.LogNotifier{})
+
+	// outbox dispatcher (arka plan işçisi) + bildirim abonelikleri
 	dispatcher := outboxdispatch.New(pool).On("*", func(_ context.Context, eventType, aggregateID string, payload map[string]string) error {
 		slog.Info("olay", "type", eventType, "aggregate", aggregateID)
 		return nil
 	})
+	dispatcher = registerNotifications(dispatcher, notifier)
 	go func() {
 		if runErr := dispatcher.Run(ctx, 2*time.Second); runErr != nil && !errors.Is(runErr, context.Canceled) {
 			slog.Error("dispatcher durdu", "err", runErr)
