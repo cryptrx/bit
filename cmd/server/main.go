@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/cryptrx/bit/internal/contexts/identity/adapters"
 	"github.com/cryptrx/bit/internal/contexts/identity/application"
 	"github.com/cryptrx/bit/internal/db"
+	"github.com/cryptrx/bit/internal/platform/clientip"
 	"github.com/cryptrx/bit/internal/platform/session"
 	"github.com/cryptrx/bit/web/views"
 )
@@ -91,10 +93,18 @@ func run() error {
 	return srv.Shutdown(shutdownCtx)
 }
 
+// trustedProxies — yalnız bu CIDR'lerden gelen XFF'e güvenilir (üretimde Traefik pod ağı).
+func trustedProxies() []string {
+	if v := os.Getenv("TRUSTED_PROXIES"); v != "" {
+		return strings.Split(v, ",")
+	}
+	return nil
+}
+
 func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	r.Use(clientip.Middleware(trustedProxies()))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(15 * time.Second))
 
