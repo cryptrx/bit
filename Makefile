@@ -15,8 +15,8 @@ run: generate  ## yerel çalıştır (compose bağımlılıkları açık olmalı
 test: generate  ## birim testleri (DB'siz)
 	go test ./... -count=1
 
-test-integration: generate  ## entegrasyon testleri (PostgreSQL gerekir)
-	BIT_TEST_DATABASE_URL=$${BIT_TEST_DATABASE_URL:-postgres://bit:bit@localhost:5432/bit?sslmode=disable} \
+test-integration: generate  ## entegrasyon testleri (AYRI bit_test DB gerekir)
+	BIT_TEST_DATABASE_URL=$${BIT_TEST_DATABASE_URL:-postgres://bit:bit@localhost:55432/bit_test?sslmode=disable} \
 		go test -tags=integration ./... -count=1
 
 cover: generate  ## kapsam raporu + eşik kontrolü

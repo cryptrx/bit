@@ -32,9 +32,16 @@ make run            # http://localhost:8080
 
 # 4) testler
 make test           # birim (DB'siz)
-make test-integration  # PostgreSQL ile
+make test-integration  # AYRI bit_test veritabanı ile (dev DB'yi ASLA kullanma)
 make arch           # mimari kontrat
 ```
+
+> **Uyarı:** Entegrasyon testleri tabloları TRUNCATE eder. `bit` (dev) veritabanına
+> karşı ÇALIŞTIRMAYIN. `bit_test` kullanın:
+> ```sql
+> CREATE DATABASE bit_test OWNER bit;
+> goose -dir migrations postgres "postgres://bit:bit@localhost:55432/bit_test?sslmode=disable" up
+> ```
 
 ## Mimari kurallar (CI'da zorunlu)
 
