@@ -69,7 +69,7 @@ jobs:
       - name: semgrep (SAST)
         run: |
           python3 -m pip install --quiet semgrep
-          semgrep scan --error --metrics=off \
+          python3 -m semgrep scan --error --metrics=off \
             --config p/golang --config p/secrets --config p/security-audit \
             --exclude=tools/bit-anchor/target --exclude=web/views
       - name: govulncheck
@@ -193,13 +193,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: trivy (imaj CVE kapısı)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: ${{ env.IMAGE }}:${{ github.sha }}
-          format: table
-          exit-code: "1"
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+            | sh -s -- -b /usr/local/bin
+          trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
+            ${{ env.IMAGE }}:${{ github.sha }}
       - name: SBOM (syft)
         run: |
           curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
