@@ -1,0 +1,210 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write # cosign keyless
+
+env:
+  GO_VERSION_FILE: go.mod
+  IMAGE: ghcr.io/${{ github.repository }}-backend
+
+jobs:
+  # ---------------------------------------------------------------- 1. lint
+  lint:
+    name: lint & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - name: templ üret
+        run: go run github.com/a-h/templ/cmd/templ@v0.3.1100 generate
+      - name: gofmt
+        run: test -z "$(gofmt -l ./cmd ./internal ./web)" || (gofmt -l ./cmd ./internal ./web && exit 1)
+      - name: go vet
+        run: go vet ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v2.15.0
+
+  # ------------------------------------------------------- 2. mimari kontrat
+  arch-contracts:
+    name: mimari kontrat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - run: go run github.com/a-h/templ/cmd/templ@v0.3.1100 generate
+      - name: katman + bağlam kuralları
+        run: go test ./internal/arch/... -v
+
+  # --------------------------------------------------------- 3. güvenlik (hızlı)
+  security-fast:
+    name: security (sır + SAST)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks tüm geçmiş
+      - name: gitleaks (sır taraması)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: semgrep (SAST)
+        run: |
+          python3 -m pip install --quiet semgrep
+          semgrep ci --config p/golang --config p/secrets --config p/security-audit
+        env:
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  # ------------------------------------------------------------- 4. Go testleri
+  test-go:
+    name: test (unit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - run: go run github.com/a-h/templ/cmd/templ@v0.3.1100 generate
+      - name: birim testleri (DB'siz, hızlı)
+        run: go test ./... -race -count=1
+
+  # --------------------------------------------------- 5. entegrasyon testleri
+  test-integration:
+    name: test (integration)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bit_test
+          POSTGRES_USER: bit
+          POSTGRES_PASSWORD: bit
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bit -d bit_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - run: go run github.com/a-h/templ/cmd/templ@v0.3.1100 generate
+      - name: migration uygula (goose)
+        run: |
+          go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
+          goose -dir migrations postgres "postgres://bit:bit@localhost:5432/bit_test?sslmode=disable" up
+      - name: entegrasyon testleri + kapsam (business core)
+        env:
+          BIT_TEST_DATABASE_URL: postgres://bit:bit@localhost:5432/bit_test?sslmode=disable
+        run: |
+          go test -tags=integration ./internal/contexts/... \
+            -coverpkg=./internal/contexts/... \
+            -covermode=atomic -coverprofile=coverage.out -race -count=1
+          go tool cover -func=coverage.out | tail -1
+      - name: kapsam eşiği (contexts >= %80)
+        run: |
+          TOTAL=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
+          echo "contexts kapsamı: ${TOTAL}%"
+          awk -v t="$TOTAL" 'BEGIN { if (t+0 < 80) { print "KAPSAM EŞİĞİ ALTINDA (<80%)"; exit 1 } }'
+      - uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          files: coverage.out
+          fail_ci_if_error: false
+
+  # ------------------------------------------------------------ 6. Rust testleri
+  test-rust:
+    name: test (rust anchor)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/bit-anchor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/bit-anchor
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  # ------------------------------------------------------- 7. build + tarama
+  build-scan:
+    name: build & scan
+    needs: [lint, arch-contracts, test-go, test-integration, test-rust]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: imaj derle
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/backend.Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          load: ${{ github.event_name != 'push' }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: trivy (imaj CVE kapısı)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+      - name: SBOM (syft)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          syft ${{ env.IMAGE }}:${{ github.sha }} -o spdx-json > sbom.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.json
+      - uses: sigstore/cosign-installer@v3
+      - name: imzala (keyless)
+        if: github.event_name == 'push'
+        run: cosign sign --yes ${{ env.IMAGE }}:${{ github.sha }}

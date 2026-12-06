@@ -1,0 +1,59 @@
+name: CD — Production
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}-backend
+
+jobs:
+  promote:
+    name: prod tag bump
+    runs-on: ubuntu-latest
+    environment: production # manuel onay burada
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITOPS_TOKEN }}
+      - name: sürüm etiketinden commit çöz
+        id: ref
+        run: |
+          # v1.2.3 tag'i main'de bir commit'e işaret eder; imaj o commit'in SHA'sıyla build edildi
+          echo "sha=$(git rev-list -n1 ${{ github.sha }})" >> "$GITHUB_OUTPUT"
+      - name: kustomize prod tag güncelle
+        run: |
+          cd deploy/k8s/overlays/prod
+          curl -sSfL https://github.com/kubernetes-sigs/kustomize/releases/latest/download/kustomize_linux_amd64 -o /tmp/kustomize
+          chmod +x /tmp/kustomize
+          /tmp/kustomize edit set image backend=${{ env.IMAGE }}:${{ steps.ref.outputs.sha }}
+      - name: commit + push
+        run: |
+          git config user.name "bit-release"
+          git config user.email "release@bit.local"
+          git add deploy/k8s/overlays/prod/kustomization.yaml
+          git commit -m "chore(release): ${GITHUB_REF_NAME}"
+          git push origin HEAD:main
+
+  canary-smoke:
+    name: canary smoke + rollback
+    needs: [promote]
+    runs-on: ubuntu-latest
+    steps:
+      - name: canary bekle ve doğrula
+        run: |
+          for i in $(seq 1 24); do
+            if curl -sf "${{ secrets.PROD_URL }}/healthz" >/dev/null; then echo "canary sağlıklı"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::prod sağlıksız — ArgoCD rollback gerekli"
+          echo "argocd app rollback bit-prod" >&2
+          exit 1
+      - name: smoke
+        run: |
+          curl -sf "${{ secrets.PROD_URL }}/readyz"
+          curl -sf "${{ secrets.PROD_URL }}/login" | grep -q "<form"

@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bit-config
+  namespace: bit
+data:
+  APP_ENV: production
+  HTTP_ADDR: ":8080"
+  LOG_LEVEL: info
+---
+# Sırlar SealedSecret ile yönetilir (docs/runbooks/secret-rotation.md).
+# Bu şablon yalnız yerel/eğitim içindir; üretimde SealedSecrets kullanılır.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bit-secrets
+  namespace: bit
+type: Opaque
+stringData:
+  DATABASE_URL: "CHANGE_ME"
+  REDIS_URL: "CHANGE_ME"
+  SESSION_SECRET: "CHANGE_ME_32_BYTES_MINIMUM_RANDOM"
+  CSRF_SECRET: "CHANGE_ME_32_BYTES_MINIMUM_RANDOM"

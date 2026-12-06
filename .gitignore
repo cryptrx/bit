@@ -1,0 +1,52 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Node ---
+node_modules/
+dist/
+.vite/
+playwright-report/
+test-results/
+
+# --- Sırlar (ASLA commit edilmez) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Veri ---
+*.sqlite3
+*.sql
+*.dump
+*.backup
+media/
+staticfiles/
+logs/
+*.log
+
+# --- OS/IDE ---
+.DS_Store
+.idea/
+.vscode/
+
+# --- Yerel ---
+compose.override.yml
+.kube/
+
+# --- Go build ---
+bin/
+coverage.out
+*.test
+
+# --- Rust ---
+tools/bit-anchor/target/

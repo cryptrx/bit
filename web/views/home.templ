@@ -1,0 +1,16 @@
+package views
+
+templ HomePage() {
+	@Layout("Ana Sayfa") {
+		<main class="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center gap-6 px-6 py-24 text-center">
+			<h1 class="text-4xl font-bold tracking-tight">bit</h1>
+			<p class="text-lg text-slate-600">
+				Mobbing destek platformu — güvenli başvuru, uzman yönlendirme, hukuki süreç.
+			</p>
+			<div class="flex gap-3">
+				<a href="/register" class="rounded-lg bg-slate-900 px-5 py-2.5 text-white hover:bg-slate-700">Kayıt Ol</a>
+				<a href="/login" class="rounded-lg border border-slate-300 px-5 py-2.5 hover:bg-slate-100">Giriş Yap</a>
+			</div>
+		</main>
+	}
+}

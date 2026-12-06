@@ -1,0 +1,17 @@
+package views
+
+templ Layout(title string) {
+	<!DOCTYPE html>
+	<html lang="tr" class="h-full">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title } — bit</title>
+			<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+			<script src="https://cdn.tailwindcss.com"></script>
+		</head>
+		<body class="h-full bg-slate-50 text-slate-900 antialiased">
+			{ children... }
+		</body>
+	</html>
+}

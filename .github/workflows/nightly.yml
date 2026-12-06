@@ -1,0 +1,44 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # her gece 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  full-suite:
+    name: tam test + güvenlik
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bit_test
+          POSTGRES_USER: bit
+          POSTGRES_PASSWORD: bit
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U bit -d bit_test" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run github.com/a-h/templ/cmd/templ@v0.3.1100 generate
+      - name: tüm testler (fuzz kısa tur)
+        run: go test ./... -tags=integration -race -count=1
+        env:
+          BIT_TEST_DATABASE_URL: postgres://bit:bit@localhost:5432/bit_test?sslmode=disable
+      - name: fuzz (30 sn)
+        run: go test ./internal/contexts/identity/domain -fuzz=FuzzParseEmail -fuzztime=30s
+      - name: bağımlılık taraması
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+      - name: Rust audit
+        run: |
+          cargo install cargo-audit --locked || true
+          cd tools/bit-anchor && cargo audit || true

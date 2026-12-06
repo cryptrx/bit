@@ -1,0 +1,74 @@
+name: CD — Staging (GitOps)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # kustomize tag bump commit
+  packages: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}-backend
+
+jobs:
+  verify-image:
+    name: imaj kümede var mı
+    runs-on: ubuntu-latest
+    steps:
+      - name: imza doğrula
+        run: |
+          curl -sSfL https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64 -o cosign
+          chmod +x cosign
+          ./cosign verify --certificate-identity-regexp ".*" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            ${{ env.IMAGE }}:${{ github.sha }}
+
+  bump-staging:
+    name: staging tag bump
+    needs: [verify-image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITOPS_TOKEN }} # kustomize repo'ya yazma
+      - name: kustomize imaj tag güncelle
+        run: |
+          cd deploy/k8s/overlays/staging
+          # kustomize edit (kurulu değilse binary indir)
+          curl -sSfL https://github.com/kubernetes-sigs/kustomize/releases/latest/download/kustomize_linux_amd64 -o /tmp/kustomize
+          chmod +x /tmp/kustomize
+          /tmp/kustomize edit set image backend=${{ env.IMAGE }}:${{ github.sha }}
+      - name: commit + push (ArgoCD otomatik senkron eder)
+        run: |
+          git config user.name "bit-ci"
+          git config user.email "ci@bit.local"
+          git add deploy/k8s/overlays/staging/kustomization.yaml
+          git commit -m "chore(deploy): staging ${GITHUB_SHA:0:7}" || echo "değişiklik yok"
+          git push origin HEAD:main
+
+  smoke:
+    name: staging smoke test
+    needs: [bump-staging]
+    runs-on: ubuntu-latest
+    steps:
+      - name: ArgoCD sync bekle
+        run: |
+          echo "ArgoCD otomatik senkron bekleniyor..."
+          for i in $(seq 1 30); do
+            if curl -sf "${{ secrets.STAGING_URL }}/healthz" >/dev/null; then
+              echo "sağlıklı"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::staging sağlıklı olmadı"; exit 1
+      - name: readyz + login sayfası
+        run: |
+          curl -sf "${{ secrets.STAGING_URL }}/readyz"
+          curl -sf "${{ secrets.STAGING_URL }}/login" | grep -q "<form"
+          curl -sf "${{ secrets.STAGING_URL }}/" | grep -q "bit"

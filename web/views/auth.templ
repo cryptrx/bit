@@ -1,0 +1,93 @@
+package views
+
+templ authShell(title, subtitle string) {
+	@Layout(title) {
+		<main class="mx-auto flex min-h-full max-w-md flex-col justify-center px-6 py-16">
+			<h1 class="mb-1 text-2xl font-bold">{ title }</h1>
+			<p class="mb-8 text-sm text-slate-500">{ subtitle }</p>
+			{ children... }
+		</main>
+	}
+}
+
+templ formError(msg string) {
+	if msg != "" {
+		<div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+			{ msg }
+		</div>
+	}
+}
+
+templ field(label, name, typ, placeholder string) {
+	<label class="mb-4 block">
+		<span class="mb-1 block text-sm font-medium">{ label }</span>
+		<input
+			type={ typ }
+			name={ name }
+			placeholder={ placeholder }
+			class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
+			required
+		/>
+	</label>
+}
+
+templ RegisterPage(errMsg string) {
+	@authShell("Kayıt Ol", "Mobbing Platform — Güvenli Kayıt") {
+		@formError(errMsg)
+		<form method="post" action="/register" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+			@field("Ad Soyad", "display_name", "text", "Adınız")
+			@field("E-posta", "email", "email", "email@example.com")
+			@field("Parola", "password", "password", "En az 12 karakter")
+			<button type="submit" class="w-full rounded-lg bg-slate-900 px-4 py-2.5 font-medium text-white hover:bg-slate-700">
+				Kayıt Ol
+			</button>
+		</form>
+		<p class="mt-4 text-center text-sm text-slate-500">
+			Hesabın var mı? <a href="/login" class="underline">Giriş yap</a>
+		</p>
+	}
+}
+
+templ LoginPage(errMsg string) {
+	@authShell("Giriş Yap", "Mobbing Platform — Güvenli Giriş") {
+		@formError(errMsg)
+		<form method="post" action="/login" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+			@field("E-posta", "email", "email", "email@example.com")
+			@field("Parola", "password", "password", "••••••••")
+			<button type="submit" class="w-full rounded-lg bg-slate-900 px-4 py-2.5 font-medium text-white hover:bg-slate-700">
+				Giriş Yap
+			</button>
+		</form>
+		<p class="mt-4 text-center text-sm text-slate-500">
+			Hesabın yok mu? <a href="/register" class="underline">Kayıt ol</a>
+		</p>
+	}
+}
+
+templ DashboardPage(userID string) {
+	@Layout("Panel") {
+		<main class="mx-auto max-w-4xl px-6 py-16">
+			<div class="mb-8 flex items-center justify-between">
+				<div>
+					<h1 class="text-2xl font-bold">Kontrol Paneli</h1>
+					<p class="text-sm text-slate-500">Kullanıcı: { userID }</p>
+				</div>
+				<form method="post" action="/logout">
+					<button class="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100">Çıkış</button>
+				</form>
+			</div>
+			<div class="grid gap-4 sm:grid-cols-3">
+				@card("Başvuru", "0")
+				@card("Aktif Vaka", "0")
+				@card("Randevu", "0")
+			</div>
+		</main>
+	}
+}
+
+templ card(label, value string) {
+	<div class="rounded-xl border border-slate-200 bg-white p-6">
+		<p class="text-sm text-slate-500">{ label }</p>
+		<p class="mt-1 text-3xl font-bold">{ value }</p>
+	</div>
+}
