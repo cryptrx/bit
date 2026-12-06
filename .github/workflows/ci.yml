@@ -66,10 +66,13 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: semgrep kur
+        run: |
+          python3 -m pip install --user --quiet --break-system-packages semgrep
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: semgrep (SAST)
         run: |
-          python3 -m pip install --quiet semgrep
-          python3 -m semgrep scan --error --metrics=off \
+          semgrep scan --error --metrics=off \
             --config p/golang --config p/secrets --config p/security-audit \
             --exclude=tools/bit-anchor/target --exclude=web/views
       - name: govulncheck
