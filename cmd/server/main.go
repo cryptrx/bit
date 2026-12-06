@@ -250,27 +250,31 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		}
 	})
 
-	// kamuya açık rehber
-	r.Get("/guides", func(w http.ResponseWriter, req *http.Request) {
-		arts, listErr := contentRepo.ListPublished(req.Context(), contentdom.LocaleTR, 30)
-		cards := make([]views.ArticleCard, 0, len(arts))
-		for _, a := range arts {
-			published := ""
-			if a.PublishedAt != nil {
-				published = a.PublishedAt.Format("2 Jan 2006")
+	// kamuya açık rehber (TR + EN)
+	guidesHandler := func(locale contentdom.Locale, localeStr string) http.HandlerFunc {
+		return func(w http.ResponseWriter, req *http.Request) {
+			arts, listErr := contentRepo.ListPublished(req.Context(), locale, 30)
+			cards := make([]views.ArticleCard, 0, len(arts))
+			for _, a := range arts {
+				published := ""
+				if a.PublishedAt != nil {
+					published = a.PublishedAt.Format("2 Jan 2006")
+				}
+				cards = append(cards, views.ArticleCard{
+					Slug: a.Slug, Title: a.Title, Summary: a.Summary, Tags: a.Tags,
+					ReadingMinutes: a.ReadingMinutes(), PublishedAt: published,
+				})
 			}
-			cards = append(cards, views.ArticleCard{
-				Slug: a.Slug, Title: a.Title, Summary: a.Summary, Tags: a.Tags,
-				ReadingMinutes: a.ReadingMinutes(), PublishedAt: published,
-			})
+			if listErr != nil {
+				cards = nil
+			}
+			if renderErr := views.GuidePage(cards, localeStr).Render(req.Context(), w); renderErr != nil {
+				http.Error(w, "render", http.StatusInternalServerError)
+			}
 		}
-		if listErr != nil {
-			cards = nil
-		}
-		if renderErr := views.GuidePage(cards, false).Render(req.Context(), w); renderErr != nil {
-			http.Error(w, "render", http.StatusInternalServerError)
-		}
-	})
+	}
+	r.Get("/guides", guidesHandler(contentdom.LocaleTR, "tr"))
+	r.Get("/en/guides", guidesHandler(contentdom.LocaleEN, "en"))
 
 	r.Get("/register", identity.RegisterForm)
 	r.Post("/register", identity.Register)

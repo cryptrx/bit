@@ -10,21 +10,33 @@ type ArticleCard struct {
 	PublishedAt    string
 }
 
-// GuidePage — kamuya açık rehber listesi.
-templ GuidePage(articles []ArticleCard, isAuthed bool) {
-	@Layout("Rehber") {
+// GuidePage — kamuya açık rehber listesi (çok dilli).
+templ GuidePage(articles []ArticleCard, locale string) {
+	@Layout(guideTitle(locale)) {
 		@TopBar("/guides", "")
 		<main class="shell">
 			<header style="margin-bottom:24px">
-				<h1 style="font-size:var(--fs-display);font-weight:650;letter-spacing:-.02em">Rehber</h1>
+				<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+					<h1 style="font-size:var(--fs-display);font-weight:650;letter-spacing:-.02em">{ guideTitle(locale) }</h1>
+					<span class="spacer" style="margin-left:auto"></span>
+					<div class="chips">
+						if locale == "en" {
+							<a class="chip" href="/guides">Türkçe</a>
+							<a class="chip" aria-pressed="true" href="/en/guides">English</a>
+						} else {
+							<a class="chip" aria-pressed="true" href="/guides">Türkçe</a>
+							<a class="chip" href="/en/guides">English</a>
+						}
+					</div>
+				</div>
 				<p style="color:var(--muted);margin-top:6px">
-					Mobbing, hukuki haklar ve iyileşme üzerine uzman içerikleri.
+					{ guideSubtitle(locale) }
 				</p>
 			</header>
 
 			if len(articles) == 0 {
 				<div class="card card--flat">
-					<div class="empty">Henüz yayınlanmış rehber yok.</div>
+					<div class="empty">{ emptyText(locale) }</div>
 				</div>
 			} else {
 				<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">
@@ -44,7 +56,7 @@ templ GuidePage(articles []ArticleCard, isAuthed bool) {
 								}
 							</div>
 							<div style="display:flex;align-items:center;gap:10px;font-size:var(--fs-2xs);color:var(--muted)">
-								<span>{ itoa2(a.ReadingMinutes) } dk okuma</span>
+								<span>{ itoa2(a.ReadingMinutes) } { readingUnit(locale) }</span>
 								if a.PublishedAt != "" {
 									<span>·</span>
 									<span>{ a.PublishedAt }</span>
@@ -70,4 +82,32 @@ func itoa2(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+func guideTitle(locale string) string {
+	if locale == "en" {
+		return "Guides"
+	}
+	return "Rehber"
+}
+
+func guideSubtitle(locale string) string {
+	if locale == "en" {
+		return "Expert content on mobbing, legal rights and recovery."
+	}
+	return "Mobbing, hukuki haklar ve iyileşme üzerine uzman içerikleri."
+}
+
+func emptyText(locale string) string {
+	if locale == "en" {
+		return "No published guides yet."
+	}
+	return "Henüz yayınlanmış rehber yok."
+}
+
+func readingUnit(locale string) string {
+	if locale == "en" {
+		return "min read"
+	}
+	return "dk okuma"
 }
