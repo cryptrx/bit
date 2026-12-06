@@ -1,0 +1,73 @@
+package views
+
+// ArticleCard — rehber kartı.
+type ArticleCard struct {
+	Slug           string
+	Title          string
+	Summary        string
+	Tags           []string
+	ReadingMinutes int
+	PublishedAt    string
+}
+
+// GuidePage — kamuya açık rehber listesi.
+templ GuidePage(articles []ArticleCard, isAuthed bool) {
+	@Layout("Rehber") {
+		@TopBar("/guides", "")
+		<main class="shell">
+			<header style="margin-bottom:24px">
+				<h1 style="font-size:var(--fs-display);font-weight:650;letter-spacing:-.02em">Rehber</h1>
+				<p style="color:var(--muted);margin-top:6px">
+					Mobbing, hukuki haklar ve iyileşme üzerine uzman içerikleri.
+				</p>
+			</header>
+
+			if len(articles) == 0 {
+				<div class="card card--flat">
+					<div class="empty">Henüz yayınlanmış rehber yok.</div>
+				</div>
+			} else {
+				<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">
+					for _, a := range articles {
+						<article class="card">
+							<div class="card__head" style="margin-bottom:8px">
+								<h3 style="font-size:var(--fs-xl)">{ a.Title }</h3>
+							</div>
+							if a.Summary != "" {
+								<p style="color:var(--muted);font-size:var(--fs-md);margin-bottom:12px">
+									{ a.Summary }
+								</p>
+							}
+							<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+								for _, t := range a.Tags {
+									<span class="badge badge--neutral">{ t }</span>
+								}
+							</div>
+							<div style="display:flex;align-items:center;gap:10px;font-size:var(--fs-2xs);color:var(--muted)">
+								<span>{ itoa2(a.ReadingMinutes) } dk okuma</span>
+								if a.PublishedAt != "" {
+									<span>·</span>
+									<span>{ a.PublishedAt }</span>
+								}
+							</div>
+						</article>
+					}
+				</div>
+			}
+		</main>
+	}
+}
+
+func itoa2(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [12]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}

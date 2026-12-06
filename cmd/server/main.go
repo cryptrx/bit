@@ -21,6 +21,9 @@ import (
 	caseapp "github.com/cryptrx/bit/internal/contexts/cases/application"
 	commsadapters "github.com/cryptrx/bit/internal/contexts/comms/adapters"
 	commsapp "github.com/cryptrx/bit/internal/contexts/comms/application"
+	contentadapters "github.com/cryptrx/bit/internal/contexts/content/adapters"
+	contentapp "github.com/cryptrx/bit/internal/contexts/content/application"
+	contentdom "github.com/cryptrx/bit/internal/contexts/content/domain"
 	evadapters "github.com/cryptrx/bit/internal/contexts/evidence/adapters"
 	evapp "github.com/cryptrx/bit/internal/contexts/evidence/application"
 	fundadapters "github.com/cryptrx/bit/internal/contexts/funding/adapters"
@@ -94,6 +97,16 @@ func run() error {
 		evRepo,
 	)
 
+	// content bağlamı
+	contentUoW := contentadapters.NewUoW(pool)
+	contentClock := contentapp.NewClock()
+	contentRepo := contentadapters.NewPgArticleRepo(pool)
+	contentHandler := contentadapters.NewHandler(
+		contentapp.NewCreateArticle(contentUoW, contentClock),
+		contentapp.NewPublishArticle(contentUoW, contentClock),
+		contentRepo,
+	)
+
 	// legal + funding bağlamı
 	legalUoW := legaladapters.NewUoW(pool)
 	fundUoW := fundadapters.NewUoW(pool)
@@ -135,7 +148,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler),
+		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler, contentHandler, contentRepo),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -173,7 +186,8 @@ func trustedProxies() []string {
 func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Handler,
 	dashboardHandler *dashadapters.DashboardHandler, casesHandler *casesadapters.Handler,
 	commsHandler *commsadapters.Handler, evHandler *evadapters.EvidenceHandler,
-	legalHandler *legaladapters.Handler, fundHandler *fundadapters.Handler) http.Handler {
+	legalHandler *legaladapters.Handler, fundHandler *fundadapters.Handler,
+	contentHandler *contentadapters.Handler, contentRepo *contentadapters.PgArticleRepo) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(clientip.Middleware(trustedProxies()))
@@ -199,6 +213,28 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		if err := views.HomePage().Render(r.Context(), w); err != nil {
+			http.Error(w, "render", http.StatusInternalServerError)
+		}
+	})
+
+	// kamuya açık rehber
+	r.Get("/guides", func(w http.ResponseWriter, req *http.Request) {
+		arts, listErr := contentRepo.ListPublished(req.Context(), contentdom.LocaleTR, 30)
+		cards := make([]views.ArticleCard, 0, len(arts))
+		for _, a := range arts {
+			published := ""
+			if a.PublishedAt != nil {
+				published = a.PublishedAt.Format("2 Jan 2006")
+			}
+			cards = append(cards, views.ArticleCard{
+				Slug: a.Slug, Title: a.Title, Summary: a.Summary, Tags: a.Tags,
+				ReadingMinutes: a.ReadingMinutes(), PublishedAt: published,
+			})
+		}
+		if listErr != nil {
+			cards = nil
+		}
+		if renderErr := views.GuidePage(cards, false).Render(req.Context(), w); renderErr != nil {
 			http.Error(w, "render", http.StatusInternalServerError)
 		}
 	})
@@ -239,6 +275,10 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		r.Get("/api/funding/campaigns", fundHandler.ListCampaigns)
 		r.Post("/api/funding/campaigns/{slug}/donations", fundHandler.Donate)
 		r.Post("/api/funding/donations/{id}/refund", fundHandler.Refund)
+
+		r.Post("/api/content/articles", contentHandler.Create)
+		r.Get("/api/content/articles", contentHandler.List)
+		r.Post("/api/content/articles/{id}/publish", contentHandler.Publish)
 	})
 
 	return r
