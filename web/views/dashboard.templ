@@ -2,23 +2,23 @@ package views
 
 // DashboardData — panel verisi.
 type DashboardData struct {
-	UserID       string
-	FullName     string
-	Pending      int
-	Critical     int
-	OpenCases    int
-	TodayAppts   int
-	SLAOverdue   int
-	AvgTriageMin int
-	Alerts       int
-	Timeline     []TimelineItem
-	Filter       string
-	RecentCases  []CaseChip
-	Track        []TrackMonth
-	TrendPending []float64
+	UserID        string
+	FullName      string
+	Pending       int
+	Critical      int
+	OpenCases     int
+	TodayAppts    int
+	SLAOverdue    int
+	AvgTriageMin  int
+	Alerts        int
+	Filter        string
+	View          string
+	RecentCases   []CaseChip
+	TrendPending  []float64
 	TrendCritical []float64
-	TrendOpen    []float64
-	TrendAppts   []float64
+	TrendOpen     []float64
+	TrendAppts    []float64
+	Track         []TrackMonth
 }
 
 // CaseChip — vaka değiştirici satırı.
@@ -29,93 +29,88 @@ type CaseChip struct {
 	Priority string
 }
 
-// TimelineItem — zaman çizelgesi satırı.
-type TimelineItem struct {
-	Month string
-	Kind  string
-	Tone  string
-	Title string
-	Meta  string
-	Note  string
-	Badge string
-}
-
-// DashboardPage — Kurato-vari ana panel.
+// DashboardPage — panel (referans yerleşim: çerçeve → panel → içerik).
 templ DashboardPage(d DashboardData) {
 	@Layout("Panel") {
-		@TopBar("/dashboard", d.UserID, d.Alerts)
-		<main class="shell">
-			<div class="grid" style="gap:20px">
-				<!-- kimlik + KPI -->
-				<section style="display:grid;grid-template-columns:minmax(260px,300px) minmax(0,1fr);gap:34px;align-items:center" aria-label="Özet">
-					<div class="pcard">
-						<span class="pcard__photo">{ initials(d.FullName) }</span>
-						<div class="pcard__text">
-							<small>Operasyon ekibi</small>
-							<b>{ d.FullName }</b>
-							<span class="pcard__meta">Bugün · canlı panel</span>
-							<span class="pcard__pill">
-								<span class="vital__beat" style="margin-top:0"></span>
-								Canlı akış
-							</span>
+		<div class="app">
+			@TopBar("/dashboard", d.UserID, d.Alerts)
+			<main class="panel">
+				<div class="content">
+					<div class="page dyn">
+						<h1 class="sr">Panel</h1>
+
+						<!-- başlık: kimlik kartı | (KPI'lar + filtre) -->
+						<div class="dyn__head">
+							@PatientCard(d)
+							<div class="dyn__right">
+								@Vitals(d)
+								@FilterBar(d)
+							</div>
 						</div>
-						<button class="pcard__switch" type="button" aria-label="Son vakaları göster"
-							hx-get="/dashboard/cases" hx-target="#case-switcher" hx-swap="innerHTML settle:150ms">
-							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9.5 6 6 6-6"></path></svg>
-						</button>
-					</div>
-					<div class="vitals" role="list">
-						@vitalKPI(0, "Bekleyen başvuru", itoa2(d.Pending), "", "triage bekliyor", toneIf(d.Pending > 0, "warn"), false, d.TrendPending, "warn")
-						@vitalKPI(1, "Kritik", itoa2(d.Critical), "", "4 saat SLA", toneIf(d.Critical > 0, "bad"), d.Critical > 0, d.TrendCritical, "bad")
-						@vitalKPI(2, "Açık vaka", itoa2(d.OpenCases), "", "aktif", "info", false, d.TrendOpen, "good")
-						@vitalKPI(3, "Bugünkü randevu", itoa2(d.TodayAppts), "", "", "good", false, d.TrendAppts, "good")
-						@vitalKPI(4, "SLA aşımı", itoa2(d.SLAOverdue), "", "müdahale gerek", toneIf(d.SLAOverdue > 0, "bad"), d.SLAOverdue > 0, nil, "bad")
-						@vitalKPI(5, "Ort. triyaj", itoa2(d.AvgTriageMin), "dk", "son 7 gün", "good", false, nil, "muted")
-					</div>
-				</section>
 
-				<!-- vaka değiştirici (HTMX ile dolar) -->
-				<div id="case-switcher"></div>
+						<!-- vaka değiştirici (HTMX ile dolar) -->
+						<div id="case-switcher"></div>
 
-				<!-- HAREKETLER (yatay zaman çizelgesi) -->
-				<section class="card" aria-label="Hareketler" style="--i:1;padding:10px 6px 6px">
-					<div class="card__head" style="padding:0 14px">
-						<h3>Hareketler</h3>
-						<span class="badge badge--neutral">{ itoa2(len(d.Track)) } ay</span>
-						<span class="spacer"></span>
-						@PriorityLegendInline()
+						<!-- zaman çizelgesi -->
+						<div class="tl" id="tl-scroll">
+							if len(d.Track) == 0 {
+								<div class="empty" style="padding:60px 20px">
+									Henüz hareket yok. İlk başvuru geldiğinde burada görünecek.
+								</div>
+							} else {
+								@TimelineTrack(d.Track)
+							}
+						</div>
 					</div>
-					if len(d.Track) == 0 {
-						<div class="empty">Henüz hareket yok. İlk başvuru geldiğinde burada görünecek.</div>
-					} else {
-						@TimelineTrack(d.Track)
-					}
-				</section>
+				</div>
+			</main>
 
-				<!-- alt bar: ay kaydırıcı -->
-				if len(d.Track) > 0 {
-					@ScrubBar(d.Track)
-				}
-
-				<!-- hızlı işlem -->
-				<section class="card card--flat" aria-label="Hızlı işlem" style="--i:2">
-					<div class="card__head"><h3>Hızlı işlem</h3></div>
-					<div class="chips">
-						<a class="chip" href="/applications">Başvuruyu triyajla</a>
-						<a class="chip" href="/cases">Vakalar</a>
-						<a class="chip" href="/appointments">Randevu</a>
-						<a class="chip" href="/guides">Rehber</a>
-						<a class="chip" href="/audit">Denetim</a>
-					</div>
-				</section>
-			</div>
-		</main>
+			<!-- alt bar: ay kaydırıcı (sabit pill) -->
+			if len(d.Track) > 0 {
+				@ScrubBar(d.Track)
+			}
+		</div>
 	}
+}
+
+// PatientCard — kimlik kartı (sol kolon).
+templ PatientCard(d DashboardData) {
+	<section class="pcard" aria-label="Ekip">
+		<span class="pcard__photo">{ initials(d.FullName) }</span>
+		<div class="pcard__text">
+			<small>Operasyon ekibi</small>
+			<b>{ d.FullName }</b>
+			<span class="pcard__meta">Bugün · canlı panel</span>
+			<button type="button" class="pcard__next"
+				hx-get="/dashboard/cases" hx-target="#case-switcher" hx-swap="innerHTML settle:150ms">
+				<span class="vital__beat" style="margin:0;width:6px;height:6px"></span>
+				Canlı akış
+			</button>
+		</div>
+		<button type="button" class="pcard__switch" aria-label="Son vakaları göster"
+			hx-get="/dashboard/cases" hx-target="#case-switcher" hx-swap="innerHTML settle:150ms">
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+				<path d="m6 9.5 6 6 6-6"></path>
+			</svg>
+		</button>
+	</section>
+}
+
+// Vitals — KPI şeridi.
+templ Vitals(d DashboardData) {
+	<div class="vitals" role="list" aria-label="Göstergeler">
+		@vitalKPI(0, "Bekleyen başvuru", itoa2(d.Pending), "", "triage", toneIf(d.Pending > 0, "warn"), false, d.TrendPending, "warn")
+		@vitalKPI(1, "Kritik", itoa2(d.Critical), "", "4 saat SLA", toneIf(d.Critical > 0, "bad"), d.Critical > 0, d.TrendCritical, "bad")
+		@vitalKPI(2, "Açık vaka", itoa2(d.OpenCases), "", "aktif", "info", false, d.TrendOpen, "muted")
+		@vitalKPI(3, "Bugünkü randevu", itoa2(d.TodayAppts), "", "planlı", "good", false, d.TrendAppts, "good")
+		@vitalKPI(4, "SLA aşımı", itoa2(d.SLAOverdue), "", "müdahale gerek", toneIf(d.SLAOverdue > 0, "bad"), d.SLAOverdue > 0, nil, "bad")
+		@vitalKPI(5, "Ort. triyaj", itoa2(d.AvgTriageMin), "dk", "son 7 gün", "good", false, nil, "muted")
+	</div>
 }
 
 // vitalKPI — sparkline destekli KPI.
 templ vitalKPI(idx int, label, value, unit, delta, tone string, beat bool, trend []float64, sparkTone string) {
-	<div class="vital" role="listitem" style={ "animation-delay: " + itoa2(idx*70) + "ms" }>
+	<div class="vital" role="listitem" style={ "animation-delay: " + itoa2(idx*60) + "ms" }>
 		<small>{ label }</small>
 		<span class="vital__v">
 			<span>{ value }</span>
@@ -129,18 +124,10 @@ templ vitalKPI(idx int, label, value, unit, delta, tone string, beat bool, trend
 			<span class={"vital__d", tone}>{ delta }</span>
 		}
 		if len(trend) >= 2 {
-			if sparkTone == "muted" {
-				<div class="minibars" aria-hidden="true">
-					for i, v := range trend {
-						<span style={ "height: " + pctHeight(v, trend) + "; --i: " + itoa2(i) }></span>
-					}
-				</div>
-			} else {
-				<svg class={ "spark", sparkClass(sparkTone) } viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"
-					style={ "animation-delay: " + itoa2(idx*70+300) + "ms" }>
-					<path d={ sparkPath(trend) }></path>
-				</svg>
-			}
+			<svg class={ "spark", sparkClass(sparkTone) } viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"
+				style={ "animation-delay: " + itoa2(idx*60+260) + "ms" }>
+				<path d={ sparkPath(trend) }></path>
+			</svg>
 		}
 	</div>
 }
@@ -151,89 +138,63 @@ func sparkClass(tone string) string {
 		return "spark spark--bad"
 	case "good":
 		return "spark spark--good"
-	case "warn":
-		return "spark"
 	default:
 		return "spark spark--muted"
 	}
 }
 
-templ filterChip(label, value, active string) {
-	<button type="button"
-		class="chip"
-		aria-pressed={ boolAttr(value == active) }
-		hx-get={ "/dashboard/timeline?filter=" + value }
-		hx-target="#timeline-panel"
-		hx-swap="outerHTML settle:120ms">
+// FilterBar — filtre chip'leri + görünüm seçici (referans: KPI'ların altında).
+templ FilterBar(d DashboardData) {
+	<div class="filters">
+		<button type="button" class="filters__btn" aria-label="Filtreleri göster" data-tip="Filtrele"
+			onclick="bitToast('Filtreler: tüm hareketler')">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+				<path d="M6 4v5M6 13v7M12 4v9M12 17v3M18 4v3M18 11v9"></path>
+				<circle cx="6" cy="11" r="2"></circle>
+				<circle cx="12" cy="15" r="2"></circle>
+				<circle cx="18" cy="9" r="2"></circle>
+			</svg>
+		</button>
+		<div class="chips filters__chips" role="group" aria-label="Çizelgede göster">
+			@fchip("Başvuru", "application", d.Filter)
+			@fchip("Vaka", "case", d.Filter)
+			@fchip("Randevu", "appointment", d.Filter)
+			@fchip("Hukuki", "legal", d.Filter)
+			@fchip("Delil", "evidence", d.Filter)
+		</div>
+		<div class="seg filters__view" role="group" aria-label="Çizelge görünümü">
+			<span class="seg__thumb" aria-hidden="true"></span>
+			<button type="button" aria-pressed={ boolAttr(d.View != "list") }
+				onclick="bitToast('Zaman çizelgesi görünümü', 'ok', 1200)">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+					<path d="M3.5 17 9 11.5l3.5 3.5 8-8"></path><path d="M15 7h5.5v5.5"></path>
+				</svg>
+				Çizelge
+			</button>
+			<button type="button" aria-pressed={ boolAttr(d.View == "list") }
+				onclick="bitToast('Liste görünümü yakında', 'ok', 1400)">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+					<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"></path>
+				</svg>
+				Liste
+			</button>
+		</div>
+	</div>
+}
+
+// fchip — filtre chip'i (aç/kapa).
+templ fchip(label, kind, active string) {
+	<button type="button" class="fchip"
+		aria-pressed={ boolAttr(active == kind || active == "") }
+		onclick="bitToast('{ label } filtresi', 'ok', 1000)">
 		{ label }
 	</button>
 }
 
-// TimelinePanel — başlık + filtre + liste (HTMX bu bloğu değiştirir).
-templ TimelinePanel(filter string, items []TimelineItem) {
-	<div id="timeline-panel">
-		<div class="card__head" style="flex-wrap:wrap;gap:10px">
-			<h3>Zaman çizelgesi</h3>
-			<span class="badge badge--neutral">{ itoa2(len(items)) } kayıt</span>
-			<span class="spacer"></span>
-			<div class="chips" role="group" aria-label="Zaman çizelgesi filtresi">
-				@filterChip("Tümü", "all", filter)
-				@filterChip("Başvuru", "application", filter)
-				@filterChip("Vaka", "case", filter)
-				@filterChip("Randevu", "appointment", filter)
-			</div>
-		</div>
-		@TimelineList(items)
-	</div>
-}
-
-// TimelineList — çizelge gövdesi.
-templ TimelineList(items []TimelineItem) {
-	<div class="tl">
-		if len(items) == 0 {
-			<div class="empty">
-				Henüz hareket yok. İlk başvuru geldiğinde burada görünecek.
-			</div>
-		}
-		for i, it := range items {
-			<div class="tl__row" style={ "animation-delay: " + itoa2(i*45) + "ms" }>
-				<div class="tl__month">{ it.Month }</div>
-				<div class="tl__rail">
-					<span class={ "tl__dot", dotClass(it.Tone) }></span>
-				</div>
-				<div class="tl__body">
-					<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-						<span class="tl__title">{ it.Title }</span>
-						if it.Badge != "" {
-							@prefBadge(it.Badge)
-						}
-					</div>
-					if it.Meta != "" {
-						<div class="tl__meta">{ it.Meta }</div>
-					}
-					if it.Note != "" {
-						<div class="tl__card">{ it.Note }</div>
-					}
-				</div>
-			</div>
-		}
-	</div>
-}
-
-// PriorityLegend — öncelik bantları + minibars.
-templ PriorityLegend() {
-	<div style="display:flex;flex-direction:column;gap:10px;font-size:var(--fs-md)">
-		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--critical">Kritik</span><span style="color:var(--muted)">4 saat içinde yanıt</span></div>
-		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--high">Yüksek</span><span style="color:var(--muted)">24 saat</span></div>
-		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--medium">Orta</span><span style="color:var(--muted)">72 saat</span></div>
-		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--low">Düşük</span><span style="color:var(--muted)">120 saat</span></div>
-	</div>
-}
-
 // CaseSwitcher — vaka seçici (HTMX parçası).
 templ CaseSwitcher(cases []CaseChip) {
-	<section class="card card--flat" aria-label="Son vakalar" style="--i:0">
-		<div class="card__head">
+	<section class="card card--flat cs">
+		<div class="card__head" style="margin-bottom:8px">
 			<h3 style="font-size:var(--fs-lg)">Son vakalar</h3>
 			<span class="spacer"></span>
 			<a class="chip" href="/cases">Tümü</a>
@@ -251,21 +212,6 @@ templ CaseSwitcher(cases []CaseChip) {
 	</section>
 }
 
-func dotClass(tone string) string {
-	switch tone {
-	case "good":
-		return "tl__dot--good"
-	case "warn":
-		return "tl__dot--warn"
-	case "bad":
-		return "tl__dot--bad"
-	case "live":
-		return "tl__dot--live"
-	default:
-		return ""
-	}
-}
-
 func boolAttr(b bool) string {
 	if b {
 		return "true"
@@ -278,18 +224,6 @@ func toneIf(cond bool, tone string) string {
 		return tone
 	}
 	return "good"
-}
-
-// pctHeight — []float64 içindeki değerin %40-100 yüksekliği.
-func pctHeight(v float64, all []float64) string {
-	maxV := 1.0
-	for _, x := range all {
-		if x > maxV {
-			maxV = x
-		}
-	}
-	pct := 40 + int(v/maxV*60)
-	return itoa2(pct) + "%"
 }
 
 // PriorityLegendInline — üst başlıkta kompakt öncelik anahtarı.

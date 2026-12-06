@@ -5,7 +5,7 @@ test('kayıt → dashboard → çıkış → korumalı rota login\'e atar', asyn
   await registerAndLogin(page);
 
   // Panel gerçekten render oldu
-  await expect(page.locator('h3', { hasText: 'Hareketler' })).toBeVisible();
+  await expect(page.locator('.dyn__head')).toBeVisible();
   await expect(page.locator('.vital').first()).toBeVisible();
 
   // Çıkış

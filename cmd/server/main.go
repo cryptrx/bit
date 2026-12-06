@@ -285,7 +285,6 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth(sessions))
 		r.Get("/dashboard", dashboardHandler.Page)
-		r.Get("/dashboard/timeline", dashboardHandler.TimelineFragment)
 		r.Get("/dashboard/cases", dashboardHandler.CaseSwitcher)
 
 		// denetim izi (KVKK) — yalnız yetkili kullanıcı
