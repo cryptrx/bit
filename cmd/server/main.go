@@ -17,10 +17,15 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/cryptrx/bit/internal/config"
+	casesadapters "github.com/cryptrx/bit/internal/contexts/cases/adapters"
+	caseapp "github.com/cryptrx/bit/internal/contexts/cases/application"
 	"github.com/cryptrx/bit/internal/contexts/identity/adapters"
 	"github.com/cryptrx/bit/internal/contexts/identity/application"
 	"github.com/cryptrx/bit/internal/db"
 	"github.com/cryptrx/bit/internal/platform/clientip"
+	"github.com/cryptrx/bit/internal/platform/dashboard"
+	dashadapters "github.com/cryptrx/bit/internal/platform/dashboard/adapters"
+	"github.com/cryptrx/bit/internal/platform/outbox"
 	"github.com/cryptrx/bit/internal/platform/session"
 	"github.com/cryptrx/bit/web/views"
 )
@@ -55,8 +60,24 @@ func run() error {
 	// --- Bağımlılık enjeksiyonu (composition root) ---
 	repo := adapters.NewPgUserRepository(pool)
 	hasher := adapters.NewArgon2Hasher()
-	pub := adapters.NewOutboxPublisher(pool)
+	pub := outbox.New(pool)
 	sessions := session.New(cfg.SessionSecret, cfg.IsProd())
+	dashboardHandler := dashadapters.NewDashboardHandler(dashboard.New(pool), sessions)
+
+	// cases bağlamı
+	casesUoW := casesadapters.NewUoW(pool)
+	clock := caseapp.NewClock()
+	appRepo := casesadapters.NewPgApplicationRepo(pool)
+	caseRepo := casesadapters.NewPgCaseRepo(pool)
+	casesHandler := casesadapters.NewHandler(
+		caseapp.NewFileApplication(casesUoW, clock),
+		caseapp.NewTriageApplication(casesUoW, clock),
+		caseapp.NewConvertToCase(casesUoW, clock),
+		caseapp.NewAssignExpert(casesUoW, casesadapters.NewStaticExperts(), clock),
+		caseapp.NewScheduleAppointment(casesUoW, casesadapters.NewStaticExperts(), clock),
+		caseapp.NewChangeCaseState(casesUoW, clock),
+		appRepo, caseRepo,
+	)
 
 	identity := adapters.NewHandler(
 		application.NewRegisterUser(repo, hasher, pub),
@@ -66,7 +87,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           buildRouter(pool, sessions, identity),
+		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -101,7 +122,8 @@ func trustedProxies() []string {
 	return nil
 }
 
-func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Handler) http.Handler {
+func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Handler,
+	dashboardHandler *dashadapters.DashboardHandler, casesHandler *casesadapters.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(clientip.Middleware(trustedProxies()))
@@ -121,6 +143,10 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		_, _ = w.Write([]byte("ready"))
 	})
 
+	// statik varlıklar
+	staticDir := http.Dir("./web/static")
+	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(staticDir)))
+
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		if err := views.HomePage().Render(r.Context(), w); err != nil {
 			http.Error(w, "render", http.StatusInternalServerError)
@@ -135,12 +161,15 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth(sessions))
-		r.Get("/dashboard", func(w http.ResponseWriter, r *http.Request) {
-			uid, _ := sessions.Get(r)
-			if err := views.DashboardPage(uid).Render(r.Context(), w); err != nil {
-				http.Error(w, "render", http.StatusInternalServerError)
-			}
-		})
+		r.Get("/dashboard", dashboardHandler.Page)
+		r.Get("/dashboard/timeline", dashboardHandler.TimelineFragment)
+
+		r.Post("/api/cases/applications", casesHandler.FileApplication)
+		r.Post("/api/cases/applications/{id}/triage", casesHandler.Triage)
+		r.Post("/api/cases/applications/{id}/convert", casesHandler.Convert)
+		r.Post("/api/cases/cases/{id}/assign", casesHandler.Assign)
+		r.Post("/api/cases/cases/{id}/appointments", casesHandler.Schedule)
+		r.Post("/api/cases/cases/{id}/state", casesHandler.ChangeState)
 	})
 
 	return r

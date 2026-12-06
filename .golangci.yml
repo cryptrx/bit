@@ -33,6 +33,11 @@ linters:
         - diagnostic
         - style
         - performance
+      disabled-checks:
+        # Domain tipleri DEĞER semantiğiyle tasarlandı (immutable, kopya-güvenli).
+        # Büyük struct'ları pointer'a çevirmek domain'i mutable yapar — istenmez.
+        - hugeParam
+        - rangeValCopy
     revive:
       rules:
         - name: exported

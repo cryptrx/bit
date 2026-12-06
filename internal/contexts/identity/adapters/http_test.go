@@ -12,6 +12,7 @@ import (
 	"github.com/cryptrx/bit/internal/contexts/identity/adapters"
 	"github.com/cryptrx/bit/internal/contexts/identity/application"
 	"github.com/cryptrx/bit/internal/contexts/identity/domain"
+	"github.com/cryptrx/bit/internal/platform/events"
 	"github.com/cryptrx/bit/internal/platform/session"
 )
 
@@ -52,7 +53,7 @@ func (passHasher) Verify(p, h string) (bool, error) { return h == "h:"+p, nil }
 
 type nopEvents struct{}
 
-func (nopEvents) Publish(context.Context, ...domain.Event) error { return nil }
+func (nopEvents) Publish(context.Context, ...events.Event) error { return nil }
 
 func newHandler() (*adapters.Handler, *session.Manager) {
 	repo := newMemRepo()

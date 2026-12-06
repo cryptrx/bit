@@ -6,6 +6,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/cryptrx/bit/internal/platform/events"
 )
 
 // Domain hataları — teknoloji bağımsız.
@@ -92,18 +94,7 @@ func NewUserAccount(email Email, passwordHash, displayName string) UserAccount {
 	}
 }
 
-// Event — olay taşıyıcı (outbox'a yazılır).
-type Event struct {
-	Type        string
-	AggregateID string
-	Payload     map[string]string
-}
-
-// UserRegistered — kayıt olayı.
-func UserRegistered(userID, email string) Event {
-	return Event{
-		Type:        "identity.UserRegistered",
-		AggregateID: userID,
-		Payload:     map[string]string{"email": email},
-	}
+// UserRegistered — kayıt olayı (paylaşılan çekirdek tipi).
+func UserRegistered(userID, email string) events.Event {
+	return events.New("identity.UserRegistered", userID, map[string]string{"email": email})
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/cryptrx/bit/internal/contexts/identity/domain"
+	"github.com/cryptrx/bit/internal/platform/events"
 )
 
 // Portlar — dış dünyadan beklenen sözleşmeler (Dependency Inversion).
@@ -24,10 +25,8 @@ type Hasher interface {
 	Verify(password, hash string) (bool, error)
 }
 
-// EventPublisher — outbox'a olay yazma portu.
-type EventPublisher interface {
-	Publish(ctx context.Context, events ...domain.Event) error
-}
+// EventPublisher — outbox'a olay yazma portu (paylaşılan çekirdek).
+type EventPublisher = events.Publisher
 
 // ---- Use case: RegisterUser ----
 
@@ -51,8 +50,8 @@ type RegisterUser struct {
 }
 
 // NewRegisterUser — bağımlılıkları enjekte eder.
-func NewRegisterUser(repo UserRepository, hasher Hasher, events EventPublisher) *RegisterUser {
-	return &RegisterUser{repo: repo, hasher: hasher, events: events}
+func NewRegisterUser(repo UserRepository, hasher Hasher, publisher EventPublisher) *RegisterUser {
+	return &RegisterUser{repo: repo, hasher: hasher, events: publisher}
 }
 
 // Execute — iş kurallarını çalıştırır.

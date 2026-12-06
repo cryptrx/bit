@@ -8,6 +8,7 @@ import (
 
 	"github.com/cryptrx/bit/internal/contexts/identity/application"
 	"github.com/cryptrx/bit/internal/contexts/identity/domain"
+	"github.com/cryptrx/bit/internal/platform/events"
 )
 
 // ---- Fake'ler (port implementasyonları) ----
@@ -60,11 +61,11 @@ func (fakeHasher) Verify(p, h string) (bool, error) {
 }
 
 type fakeEvents struct {
-	published []domain.Event
+	published []events.Event
 	fail      bool
 }
 
-func (e *fakeEvents) Publish(_ context.Context, evs ...domain.Event) error {
+func (e *fakeEvents) Publish(_ context.Context, evs ...events.Event) error {
 	if e.fail {
 		return errors.New("outbox down")
 	}

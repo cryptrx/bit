@@ -11,6 +11,7 @@ import (
 
 	"github.com/cryptrx/bit/internal/contexts/identity/adapters"
 	"github.com/cryptrx/bit/internal/contexts/identity/domain"
+	"github.com/cryptrx/bit/internal/platform/outbox"
 )
 
 // Entegrasyon testleri gerçek PostgreSQL ister.
@@ -27,9 +28,13 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	// Tabloları temizle
-	_, err = pool.Exec(context.Background(), `TRUNCATE users, platform_outbox RESTART IDENTITY CASCADE`)
+	_, err = pool.Exec(context.Background(), `TRUNCATE users RESTART IDENTITY CASCADE`)
 	if err != nil {
 		t.Fatalf("truncate: %v", err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`DELETE FROM platform_outbox WHERE event_type LIKE 'identity.%'`); err != nil {
+		t.Fatalf("outbox temizleme: %v", err)
 	}
 	return pool
 }
@@ -79,7 +84,7 @@ func TestPgUserRepository_FindMissing(t *testing.T) {
 func TestOutboxPublisher_PersistsEvent(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	pub := adapters.NewOutboxPublisher(pool)
+	pub := outbox.New(pool)
 
 	if err := pub.Publish(ctx, domain.UserRegistered("agg-1", "ali@example.com")); err != nil {
 		t.Fatalf("publish: %v", err)
@@ -87,7 +92,8 @@ func TestOutboxPublisher_PersistsEvent(t *testing.T) {
 
 	var count int
 	if err := pool.QueryRow(ctx,
-		`SELECT count(*) FROM platform_outbox WHERE event_type = 'identity.UserRegistered'`,
+		`SELECT count(*) FROM platform_outbox
+		 WHERE event_type = 'identity.UserRegistered' AND aggregate_id = $1`, "agg-1",
 	).Scan(&count); err != nil {
 		t.Fatalf("sorgu: %v", err)
 	}

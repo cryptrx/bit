@@ -17,6 +17,13 @@ import (
 
 const modulePrefix = "github.com/cryptrx/bit"
 
+// sharedKernel — domain/application katmanlarının kullanmasına İZİN VERİLEN tek
+// dış paket. Sadece tip ve arayüz içerir (stdlib dışında import yok); bu yüzden
+// katman saflığını bozmaz. Bkz. internal/platform/events.
+var sharedKernel = map[string]bool{
+	modulePrefix + "/internal/platform/events": true,
+}
+
 func TestDomainLayerIsPure(t *testing.T) {
 	t.Parallel()
 	for _, p := range findPackages(t, "domain") {
@@ -27,6 +34,9 @@ func TestDomainLayerIsPure(t *testing.T) {
 			}
 			// Aynı bağlamın domain paketi serbest
 			if strings.HasPrefix(imp, ownCtx+"/domain") {
+				continue
+			}
+			if sharedKernel[imp] {
 				continue
 			}
 			t.Errorf("%s: domain katmanı dış paket import edemez → %q", p.importPath, imp)
@@ -44,6 +54,9 @@ func TestApplicationLayerImportsOnlyDomain(t *testing.T) {
 			}
 			if strings.HasPrefix(imp, ownCtx+"/domain") ||
 				strings.HasPrefix(imp, ownCtx+"/application") {
+				continue
+			}
+			if sharedKernel[imp] {
 				continue
 			}
 			t.Errorf("%s: application yalnız domain import edebilir → %q", p.importPath, imp)

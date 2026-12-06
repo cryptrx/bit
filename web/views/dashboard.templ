@@ -1,0 +1,232 @@
+package views
+
+// DashboardData — panel verisi.
+type DashboardData struct {
+	UserID       string
+	FullName     string
+	Pending      int
+	Critical     int
+	OpenCases    int
+	TodayAppts   int
+	SLAOverdue   int
+	AvgTriageMin int
+	Recent       []TimelineItem
+	Timeline     []TimelineItem
+	Filter       string
+}
+
+// TimelineItem — zaman çizelgesi satırı.
+type TimelineItem struct {
+	Month   string
+	Kind    string // "application" | "case" | "appointment" | "state" | "message"
+	Tone    string // "" | good | warn | bad | live
+	Title   string
+	Meta    string
+	Note    string
+	Badge   string
+}
+
+// KPI — üst şeritteki metrik.
+type KPI struct {
+	Label  string
+	Value  string
+	Unit   string
+	Delta  string
+	Tone   string
+	Beat   bool
+}
+
+// DashboardPage — Kurato-vari ana panel.
+templ DashboardPage(d DashboardData) {
+	@Layout("Panel") {
+		@TopBar("/dashboard", d.UserID)
+		<main class="shell">
+			<div class="grid" style="gap:20px">
+				<!-- kimlik + KPI -->
+				<section style="display:grid;grid-template-columns:minmax(260px,300px) minmax(0,1fr);gap:34px;align-items:center" aria-label="Özet">
+					<div class="pcard">
+						<span class="pcard__photo">{ initials(d.FullName) }</span>
+						<div class="pcard__text">
+							<small>Operasyon ekibi</small>
+							<b>{ d.FullName }</b>
+							<span class="pcard__meta">Bugün · canlı panel</span>
+							<span class="pcard__pill">
+								<span class="vital__beat" style="margin-top:0"></span>
+								Canlı akış
+							</span>
+						</div>
+					</div>
+					<div class="vitals" role="list">
+						@vital("Bekleyen başvuru", itoa(d.Pending), "", "triage bekliyor", toneIf(d.Pending > 0, "warn"), false)
+						@vital("Kritik", itoa(d.Critical), "", "4 saat SLA", toneIf(d.Critical > 0, "bad"), d.Critical > 0)
+						@vital("Açık vaka", itoa(d.OpenCases), "", "aktif", "info", false)
+						@vital("Bugünkü randevu", itoa(d.TodayAppts), "", "", "good", false)
+						@vital("SLA aşımı", itoa(d.SLAOverdue), "", "müdahale gerek", toneIf(d.SLAOverdue > 0, "bad"), d.SLAOverdue > 0)
+						@vital("Ort. triyaj", itoa(d.AvgTriageMin), "dk", "son 7 gün", "good", false)
+					</div>
+				</section>
+
+				<!-- zaman çizelgesi + sağ kolon -->
+				<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,0.62fr);align-items:start">
+					<section class="card" id="timeline" aria-label="Son hareketler">
+						<div id="timeline-panel">
+							@TimelinePanel(d.Filter, d.Timeline)
+						</div>
+					</section>
+
+					<div class="grid" style="gap:16px">
+						<section class="card" aria-label="Hızlı işlemler">
+							<div class="card__head"><h3>Hızlı işlem</h3></div>
+							<div class="grid" style="gap:10px">
+								<a class="btn" href="/applications">Yeni başvuruyu triyajla</a>
+								<a class="btn btn--ghost" href="/cases">Vakaları gör</a>
+								<a class="btn btn--ghost" href="/appointments">Randevu planla</a>
+							</div>
+						</section>
+						<section class="card card--flat" aria-label="Öncelik dağılımı">
+							<div class="card__head"><h3>Öncelik dağılımı</h3></div>
+							@TimelineLegend(d.Timeline)
+						</section>
+					</div>
+				</div>
+			</div>
+		</main>
+	}
+}
+
+templ vital(label, value, unit, delta, tone string, beat bool) {
+	<div class="vital" role="listitem">
+		<small>{ label }</small>
+		<span class="vital__v">
+			<span>{ value }</span>
+			if unit != "" {
+				<i>{ unit }</i>
+			}
+		</span>
+		if beat {
+			<span class="vital__beat" aria-hidden="true"></span>
+		} else if delta != "" {
+			<span class={"vital__d", tone}>{ delta }</span>
+		}
+	</div>
+}
+
+templ filterChip(label, value, active string) {
+	<button type="button"
+		class="chip"
+		aria-pressed={ boolAttr(value == active) }
+		hx-get={ "/dashboard/timeline?filter=" + value }
+		hx-target="#timeline-panel"
+		hx-swap="outerHTML settle:120ms">
+		{ label }
+	</button>
+}
+
+// TimelinePanel — başlık + filtre + liste (HTMX bu bloğu değiştirir).
+templ TimelinePanel(filter string, items []TimelineItem) {
+	<div class="card__head" style="flex-wrap:wrap;gap:10px">
+		<h3>Zaman çizelgesi</h3>
+		<span class="badge badge--neutral">{ itoa(len(items)) } kayıt</span>
+		<span class="spacer"></span>
+		<div class="chips" role="group" aria-label="Zaman çizelgesi filtresi">
+			@filterChip("Tümü", "all", filter)
+			@filterChip("Başvuru", "application", filter)
+			@filterChip("Vaka", "case", filter)
+			@filterChip("Randevu", "appointment", filter)
+		</div>
+	</div>
+	@TimelineList(items)
+}
+
+// TimelineList — çizelge gövdesi.
+templ TimelineList(items []TimelineItem) {
+	<div class="tl" id="timeline-body">
+		if len(items) == 0 {
+			<div class="empty">
+				Henüz hareket yok. İlk başvuru geldiğinde burada görünecek.
+			</div>
+		}
+		for _, it := range items {
+			<div class="tl__row">
+				<div class="tl__month">{ it.Month }</div>
+				<div class="tl__rail">
+					<span class={ "tl__dot", dotClass(it.Tone) }></span>
+				</div>
+				<div class="tl__body">
+					<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+						<span class="tl__title">{ it.Title }</span>
+						if it.Badge != "" {
+							@prefBadge(it.Badge)
+						}
+					</div>
+					if it.Meta != "" {
+						<div class="tl__meta">{ it.Meta }</div>
+					}
+					if it.Note != "" {
+						<div class="tl__card">{ it.Note }</div>
+					}
+				</div>
+			</div>
+		}
+	</div>
+}
+
+templ TimelineLegend(items []TimelineItem) {
+	<div style="display:flex;flex-direction:column;gap:10px;font-size:var(--fs-md)">
+		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--critical">Kritik</span><span style="color:var(--muted)">4 saat içinde yanıt</span></div>
+		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--high">Yüksek</span><span style="color:var(--muted)">24 saat</span></div>
+		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--medium">Orta</span><span style="color:var(--muted)">72 saat</span></div>
+		<div style="display:flex;align-items:center;gap:8px"><span class="badge badge--low">Düşük</span><span style="color:var(--muted)">120 saat</span></div>
+	</div>
+}
+
+func dotClass(tone string) string {
+	switch tone {
+	case "good":
+		return "tl__dot--good"
+	case "warn":
+		return "tl__dot--warn"
+	case "bad":
+		return "tl__dot--bad"
+	case "live":
+		return "tl__dot--live"
+	default:
+		return ""
+	}
+}
+
+func boolAttr(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+func toneIf(cond bool, tone string) string {
+	if cond {
+		return tone
+	}
+	return "good"
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}

@@ -1,17 +1,131 @@
 package views
 
+// Layout — tüm sayfaların ortak iskeleti (HTMX + tema).
 templ Layout(title string) {
 	<!DOCTYPE html>
-	<html lang="tr" class="h-full">
+	<html lang="tr" data-theme="light">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ title } — bit</title>
+			<link rel="preconnect" href="https://rsms.me/"/>
+			<link rel="stylesheet" href="https://rsms.me/inter/inter.css"/>
+			<link rel="stylesheet" href="/static/css/app.css"/>
 			<script src="https://unpkg.com/htmx.org@2.0.4"></script>
-			<script src="https://cdn.tailwindcss.com"></script>
+			<script>
+				// tema: localStorage → data-theme (ilk boyamadan önce)
+				(function () {
+					try {
+						var t = localStorage.getItem('bit-theme');
+						if (t) document.documentElement.setAttribute('data-theme', t);
+					} catch (e) {}
+				})();
+			</script>
 		</head>
-		<body class="h-full bg-slate-50 text-slate-900 antialiased">
+		<body>
 			{ children... }
+			<script>
+				function bitToggleTheme() {
+					var el = document.documentElement;
+					var next = el.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+					el.setAttribute('data-theme', next);
+					try { localStorage.setItem('bit-theme', next); } catch (e) {}
+				}
+			</script>
 		</body>
 	</html>
+}
+
+// TopBar — üst gezinme.
+templ TopBar(active string, userID string) {
+	<header class="top">
+		<a class="brand" href="/dashboard">
+			<span class="brand__dot"></span>
+			<span>bit</span>
+		</a>
+		<nav class="top__nav" aria-label="Ana gezinme">
+			@navLink("/dashboard", "Panel", active)
+			@navLink("/cases", "Vakalar", active)
+			@navLink("/applications", "Başvurular", active)
+			@navLink("/appointments", "Randevular", active)
+		</nav>
+		<div class="top__right">
+			<button class="iconbtn" type="button" onclick="bitToggleTheme()" aria-label="Tema değiştir">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
+			</button>
+			<form method="post" action="/logout">
+				<button class="iconbtn" type="submit" aria-label="Çıkış yap">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg>
+				</button>
+			</form>
+		</div>
+	</header>
+}
+
+templ navLink(href, label, active string) {
+	if href == active {
+		<a href={ templ.URL(href) } aria-current="page">{ label }</a>
+	} else {
+		<a href={ templ.URL(href) }>{ label }</a>
+	}
+}
+
+// prefBadge — triage öncelik rozeti.
+templ prefBadge(priority string) {
+	<span class={ "badge", "badge--" + priority }>
+		{ priorityLabel(priority) }
+	</span>
+}
+
+func priorityLabel(p string) string {
+	switch p {
+	case "critical":
+		return "Kritik"
+	case "high":
+		return "Yüksek"
+	case "medium":
+		return "Orta"
+	case "low":
+		return "Düşük"
+	default:
+		return "—"
+	}
+}
+
+func statusLabel(s string) string {
+	switch s {
+	case "new":
+		return "Yeni"
+	case "triaged":
+		return "Triyaj edildi"
+	case "assigned":
+		return "Atandı"
+	case "converted":
+		return "Vakaya dönüştü"
+	case "rejected":
+		return "Reddedildi"
+	case "open":
+		return "Açık"
+	case "in_progress":
+		return "Sürüyor"
+	case "waiting_on_client":
+		return "Danışan bekleniyor"
+	case "waiting_on_expert":
+		return "Uzman bekleniyor"
+	case "closed":
+		return "Kapandı"
+	default:
+		return s
+	}
+}
+
+func initials(s string) string {
+	if s == "" {
+		return "?"
+	}
+	r := []rune(s)
+	if len(r) == 1 {
+		return string(r[0])
+	}
+	return string(r[:1])
 }

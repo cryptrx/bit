@@ -101,31 +101,3 @@ func (h *Argon2Hasher) Verify(password, encoded string) (bool, error) {
 	computed := argon2.IDKey([]byte(password), salt, 1, 64*1024, 4, 32)
 	return constantTimeEqual(computed, expected), nil
 }
-
-// ---- EventPublisher (outbox) ----
-
-// OutboxPublisher — olayları platform_outbox tablosuna yazar (aynı transaction fırsatı).
-type OutboxPublisher struct {
-	pool *pgxpool.Pool
-}
-
-// NewOutboxPublisher — publisher üretir.
-func NewOutboxPublisher(pool *pgxpool.Pool) *OutboxPublisher {
-	return &OutboxPublisher{pool: pool}
-}
-
-var _ application.EventPublisher = (*OutboxPublisher)(nil)
-
-// Publish — olayları outbox'a ekler.
-func (p *OutboxPublisher) Publish(ctx context.Context, events ...domain.Event) error {
-	for _, ev := range events {
-		_, err := p.pool.Exec(ctx,
-			`INSERT INTO platform_outbox (event_type, aggregate_id, payload) VALUES ($1, $2, $3)`,
-			ev.Type, ev.AggregateID, ev.Payload,
-		)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
