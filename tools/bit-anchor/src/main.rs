@@ -86,6 +86,14 @@ fn run(args: &[String]) -> Result<String, String> {
             };
             to_json(&out)
         }
+        Some("verify-digest") => {
+            // Saf imza doğrulaması: içerik yerine digest metni verilir.
+            let digest = args.get(1).ok_or("digest gerekli")?;
+            let signature = args.get(2).ok_or("signature gerekli")?;
+            let public = args.get(3).ok_or("public_key gerekli")?;
+            let ok = verify_signature(digest, signature, public)?;
+            Ok(format!("{{\"valid\":{ok}}}"))
+        }
         Some("verify") => {
             let path = args.get(1).ok_or("dosya yolu gerekli")?;
             let signature = args.get(2).ok_or("signature gerekli")?;
@@ -96,7 +104,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(format!("{{\"valid\":{ok}}}"))
         }
         Some(other) => Err(format!("bilinmeyen komut: {other}")),
-        None => Err("komut gerekli: keygen|digest|seal|verify".into()),
+        None => Err("komut gerekli: keygen|digest|seal|verify|verify-digest".into()),
     }
 }
 

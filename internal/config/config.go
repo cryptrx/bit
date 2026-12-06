@@ -25,25 +25,27 @@ type Config struct {
 	S3AccessKey string
 	S3SecretKey string
 
-	AnchorBin string
+	AnchorBin       string
+	AnchorSecretKey string
 }
 
 // Load — ortam değişkenlerini okur, doğrular, Config döner.
 func Load() (*Config, error) {
 	c := &Config{
-		AppEnv:        env("APP_ENV", "development"),
-		HTTPAddr:      env("HTTP_ADDR", ":8080"),
-		BaseURL:       strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"),
-		DatabaseURL:   os.Getenv("DATABASE_URL"),
-		RedisURL:      os.Getenv("REDIS_URL"),
-		SessionSecret: os.Getenv("SESSION_SECRET"),
-		CSRFSecret:    os.Getenv("CSRF_SECRET"),
-		SMTPURL:       os.Getenv("SMTP_URL"),
-		S3Endpoint:    os.Getenv("S3_ENDPOINT"),
-		S3Bucket:      os.Getenv("S3_BUCKET"),
-		S3AccessKey:   os.Getenv("S3_ACCESS_KEY"),
-		S3SecretKey:   os.Getenv("S3_SECRET_KEY"),
-		AnchorBin:     env("ANCHOR_BIN", "./bin/bit-anchor"),
+		AppEnv:          env("APP_ENV", "development"),
+		HTTPAddr:        env("HTTP_ADDR", ":8080"),
+		BaseURL:         strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"),
+		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		RedisURL:        os.Getenv("REDIS_URL"),
+		SessionSecret:   os.Getenv("SESSION_SECRET"),
+		CSRFSecret:      os.Getenv("CSRF_SECRET"),
+		SMTPURL:         os.Getenv("SMTP_URL"),
+		S3Endpoint:      os.Getenv("S3_ENDPOINT"),
+		S3Bucket:        os.Getenv("S3_BUCKET"),
+		S3AccessKey:     os.Getenv("S3_ACCESS_KEY"),
+		S3SecretKey:     os.Getenv("S3_SECRET_KEY"),
+		AnchorBin:       env("ANCHOR_BIN", "./bin/bit-anchor"),
+		AnchorSecretKey: os.Getenv("ANCHOR_SECRET_KEY"),
 	}
 
 	if err := c.validate(); err != nil {

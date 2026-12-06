@@ -19,6 +19,10 @@ import (
 	"github.com/cryptrx/bit/internal/config"
 	casesadapters "github.com/cryptrx/bit/internal/contexts/cases/adapters"
 	caseapp "github.com/cryptrx/bit/internal/contexts/cases/application"
+	commsadapters "github.com/cryptrx/bit/internal/contexts/comms/adapters"
+	commsapp "github.com/cryptrx/bit/internal/contexts/comms/application"
+	evadapters "github.com/cryptrx/bit/internal/contexts/evidence/adapters"
+	evapp "github.com/cryptrx/bit/internal/contexts/evidence/application"
 	"github.com/cryptrx/bit/internal/contexts/identity/adapters"
 	"github.com/cryptrx/bit/internal/contexts/identity/application"
 	"github.com/cryptrx/bit/internal/db"
@@ -64,6 +68,28 @@ func run() error {
 	sessions := session.New(cfg.SessionSecret, cfg.IsProd())
 	dashboardHandler := dashadapters.NewDashboardHandler(dashboard.New(pool), sessions)
 
+	// comms + evidence bağlamı
+	commsUoW := commsadapters.NewCommsUoW(pool)
+	evUoW := evadapters.NewEvidenceUoW(pool)
+	commsClock := commsapp.NewClock()
+	evClock := evapp.NewClock()
+	threadRepo := commsadapters.NewPgThreadRepo(pool)
+	evRepo := evadapters.NewPgEvidenceRepo(pool)
+	sealer := evadapters.NewAnchorSealer(cfg.AnchorBin, cfg.AnchorSecretKey)
+	commsHandler := commsadapters.NewHandler(
+		commsapp.NewOpenThread(commsUoW, commsClock),
+		commsapp.NewSendMessage(commsUoW, commsClock),
+		commsapp.NewListMessages(commsUoW),
+		commsapp.NewCloseThread(commsUoW, commsClock),
+		threadRepo,
+	)
+	evHandler := evadapters.NewEvidenceHandler(
+		evapp.NewUploadEvidence(evUoW, evClock),
+		evapp.NewSealEvidence(evUoW, sealer, evClock),
+		evapp.NewVerifyEvidence(evUoW, sealer, evClock),
+		evRepo,
+	)
+
 	// cases bağlamı
 	casesUoW := casesadapters.NewUoW(pool)
 	clock := caseapp.NewClock()
@@ -87,7 +113,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler),
+		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -123,7 +149,8 @@ func trustedProxies() []string {
 }
 
 func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Handler,
-	dashboardHandler *dashadapters.DashboardHandler, casesHandler *casesadapters.Handler) http.Handler {
+	dashboardHandler *dashadapters.DashboardHandler, casesHandler *casesadapters.Handler,
+	commsHandler *commsadapters.Handler, evHandler *evadapters.EvidenceHandler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(clientip.Middleware(trustedProxies()))
@@ -170,6 +197,15 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		r.Post("/api/cases/cases/{id}/assign", casesHandler.Assign)
 		r.Post("/api/cases/cases/{id}/appointments", casesHandler.Schedule)
 		r.Post("/api/cases/cases/{id}/state", casesHandler.ChangeState)
+
+		r.Post("/api/comms/threads", commsHandler.OpenThread)
+		r.Post("/api/comms/threads/{id}/messages", commsHandler.SendMessage)
+		r.Get("/api/comms/threads/{id}/messages", commsHandler.ListMessages)
+		r.Post("/api/comms/threads/{id}/close", commsHandler.CloseThread)
+
+		r.Post("/api/evidence", evHandler.Upload)
+		r.Post("/api/evidence/{id}/seal", evHandler.Seal)
+		r.Post("/api/evidence/{id}/verify", evHandler.Verify)
 	})
 
 	return r
