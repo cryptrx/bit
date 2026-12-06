@@ -37,7 +37,7 @@ jobs:
       - name: bağımlılık taraması
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+          "$(go env GOPATH)/bin/govulncheck" ./...
       - name: Rust audit
         run: |
           cargo install cargo-audit --locked || true
