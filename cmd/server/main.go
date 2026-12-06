@@ -36,7 +36,9 @@ import (
 	"github.com/cryptrx/bit/internal/platform/clientip"
 	"github.com/cryptrx/bit/internal/platform/dashboard"
 	dashadapters "github.com/cryptrx/bit/internal/platform/dashboard/adapters"
+	"github.com/cryptrx/bit/internal/platform/metrics"
 	"github.com/cryptrx/bit/internal/platform/outbox"
+	"github.com/cryptrx/bit/internal/platform/outboxdispatch"
 	"github.com/cryptrx/bit/internal/platform/session"
 	"github.com/cryptrx/bit/web/views"
 )
@@ -146,9 +148,25 @@ func run() error {
 		sessions,
 	)
 
+	// outbox dispatcher (arka plan işçisi)
+	dispatcher := outboxdispatch.New(pool).On("*", func(_ context.Context, eventType, aggregateID string, payload map[string]string) error {
+		slog.Info("olay", "type", eventType, "aggregate", aggregateID)
+		return nil
+	})
+	go func() {
+		if runErr := dispatcher.Run(ctx, 2*time.Second); runErr != nil && !errors.Is(runErr, context.Canceled) {
+			slog.Error("dispatcher durdu", "err", runErr)
+		}
+	}()
+
+	// metrikler
+	registry := metrics.New().
+		WithLag(dispatcher.Lag).
+		WithPing(pool.Ping)
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler, contentHandler, contentRepo),
+		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler, contentHandler, contentRepo, registry),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -187,12 +205,14 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 	dashboardHandler *dashadapters.DashboardHandler, casesHandler *casesadapters.Handler,
 	commsHandler *commsadapters.Handler, evHandler *evadapters.EvidenceHandler,
 	legalHandler *legaladapters.Handler, fundHandler *fundadapters.Handler,
-	contentHandler *contentadapters.Handler, contentRepo *contentadapters.PgArticleRepo) http.Handler {
+	contentHandler *contentadapters.Handler, contentRepo *contentadapters.PgArticleRepo,
+	registry *metrics.Registry) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(clientip.Middleware(trustedProxies()))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(15 * time.Second))
+	r.Use(registry.Middleware)
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -206,6 +226,9 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ready"))
 	})
+
+	// metrikler (küme içi scrape; dışarı açılmaz)
+	r.Get("/metrics", registry.Handler)
 
 	// statik varlıklar
 	staticDir := http.Dir("./web/static")
