@@ -33,6 +33,7 @@ import (
 	legaladapters "github.com/cryptrx/bit/internal/contexts/legal/adapters"
 	legalapp "github.com/cryptrx/bit/internal/contexts/legal/application"
 	"github.com/cryptrx/bit/internal/db"
+	"github.com/cryptrx/bit/internal/platform/audit"
 	"github.com/cryptrx/bit/internal/platform/clientip"
 	"github.com/cryptrx/bit/internal/platform/dashboard"
 	dashadapters "github.com/cryptrx/bit/internal/platform/dashboard/adapters"
@@ -159,6 +160,9 @@ func run() error {
 		}
 	}()
 
+	// denetim izi (KVKK)
+	auditWriter := audit.New(pool)
+
 	// metrikler
 	registry := metrics.New().
 		WithLag(dispatcher.Lag).
@@ -166,7 +170,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler, contentHandler, contentRepo, registry),
+		Handler:           buildRouter(pool, sessions, identity, dashboardHandler, casesHandler, commsHandler, evHandler, legalHandler, fundHandler, contentHandler, contentRepo, registry, auditWriter),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -206,13 +210,14 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 	commsHandler *commsadapters.Handler, evHandler *evadapters.EvidenceHandler,
 	legalHandler *legaladapters.Handler, fundHandler *fundadapters.Handler,
 	contentHandler *contentadapters.Handler, contentRepo *contentadapters.PgArticleRepo,
-	registry *metrics.Registry) http.Handler {
+	registry *metrics.Registry, auditWriter *audit.Writer) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(clientip.Middleware(trustedProxies()))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(15 * time.Second))
 	r.Use(registry.Middleware)
+	r.Use(audit.Middleware(auditWriter, sessions))
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -272,6 +277,26 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		r.Use(requireAuth(sessions))
 		r.Get("/dashboard", dashboardHandler.Page)
 		r.Get("/dashboard/timeline", dashboardHandler.TimelineFragment)
+
+		// denetim izi (KVKK) — yalnız yetkili kullanıcı
+		r.Get("/audit", func(w http.ResponseWriter, req *http.Request) {
+			entries, listErr := auditWriter.List(req.Context(), 100)
+			if listErr != nil {
+				http.Error(w, "audit listesi okunamadı", http.StatusInternalServerError)
+				return
+			}
+			verify, _ := auditWriter.Verify(req.Context())
+			rows := make([]views.AuditRow, 0, len(entries))
+			for _, e := range entries {
+				rows = append(rows, views.AuditRow{
+					ID: e.ID, ActorID: e.ActorID, Action: e.Action, EntityType: e.EntityType,
+					EntityID: e.EntityID, At: e.At.Format("2 Jan 15:04:05"), Hash: e.Hash,
+				})
+			}
+			if renderErr := views.AuditPage(rows, verify.Total, verify.Valid, verify.BrokenAtID).Render(req.Context(), w); renderErr != nil {
+				http.Error(w, "render", http.StatusInternalServerError)
+			}
+		})
 
 		r.Post("/api/cases/applications", casesHandler.FileApplication)
 		r.Post("/api/cases/applications/{id}/triage", casesHandler.Triage)

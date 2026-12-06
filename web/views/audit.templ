@@ -1,0 +1,147 @@
+package views
+
+// AuditRow — denetim kaydı satırı.
+type AuditRow struct {
+	ID         int64
+	ActorID    string
+	Action     string
+	EntityType string
+	EntityID   string
+	At         string
+	Hash       string
+}
+
+// AuditPage — denetim izi paneli.
+templ AuditPage(rows []AuditRow, total int, valid bool, brokenAt int64) {
+	@Layout("Denetim İzi") {
+		@TopBar("/audit", "")
+		<main class="shell">
+			<header style="margin-bottom:20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+				<div>
+					<h1 style="font-size:var(--fs-display);font-weight:650;letter-spacing:-.02em">Denetim İzi</h1>
+					<p style="color:var(--muted);margin-top:4px;font-size:var(--fs-md)">
+						Değişmez, hash-zincirli işlem kaydı (KVKK).
+					</p>
+				</div>
+				<span class="spacer" style="margin-left:auto"></span>
+				if valid {
+					<span class="badge badge--low">✓ zincir doğrulandı · { itoa3(total) } kayıt</span>
+				} else {
+					<span class="badge badge--critical">✗ zincir bozuk · kayıt #{ itoa64(brokenAt) }</span>
+				}
+			</header>
+
+			<section class="card">
+				if len(rows) == 0 {
+					<div class="empty">Henüz denetim kaydı yok.</div>
+				} else {
+					<table class="table">
+						<thead>
+							<tr>
+								<th>#</th>
+								<th>Zaman</th>
+								<th>Aktör</th>
+								<th>İşlem</th>
+								<th>Varlık</th>
+								<th>Hash</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, r := range rows {
+								<tr>
+									<td style="font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--muted)">{ itoa64(r.ID) }</td>
+									<td style="font-size:var(--fs-sm)">{ r.At }</td>
+									<td style="font-size:var(--fs-sm)">{ actorLabel(r.ActorID) }</td>
+									<td>
+										<span class={ "badge", actionBadge(r.Action) }>{ actionLabel(r.Action) }</span>
+									</td>
+									<td style="font-size:var(--fs-sm)">
+										{ r.EntityType }
+										if r.EntityID != "" {
+											<span style="color:var(--muted);font-family:var(--font-mono);font-size:var(--fs-2xs)">
+												{ shortID(r.EntityID) }
+											</span>
+										}
+									</td>
+									<td style="font-family:var(--font-mono);font-size:var(--fs-2xs);color:var(--muted)">
+										{ shortID(r.Hash) }
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				}
+			</section>
+		</main>
+	}
+}
+
+func actionBadge(action string) string {
+	switch action {
+	case "create":
+		return "badge--low"
+	case "update":
+		return "badge--medium"
+	case "delete":
+		return "badge--critical"
+	default:
+		return "badge--neutral"
+	}
+}
+
+func actionLabel(action string) string {
+	switch action {
+	case "create":
+		return "oluştur"
+	case "update":
+		return "güncelle"
+	case "delete":
+		return "sil"
+	case "login":
+		return "giriş"
+	default:
+		return action
+	}
+}
+
+func actorLabel(actor string) string {
+	if actor == "" {
+		return "anonim"
+	}
+	return shortID(actor)
+}
+
+func shortID(s string) string {
+	if len(s) <= 12 {
+		return s
+	}
+	return s[:8]
+}
+
+func itoa3(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [12]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+func itoa64(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
