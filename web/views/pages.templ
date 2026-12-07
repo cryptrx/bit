@@ -43,7 +43,7 @@ templ CasesPage(rows []CaseListRow, state string, counts CountsView) {
 							{Label: "Kapandı", Value: "closed"},
 						}, state, "/cases")
 
-						<div class="card" style="margin-top:16px">
+						<div class="card" style="margin-top:16px" data-refresh={ "/cases?state=" + state }>
 							if len(rows) == 0 {
 								@EmptyState("Vaka yok", "Triyaj edilmiş bir başvuruyu vakaya dönüştürerek başlayın.", "Başvurulara git", "/applications")
 							} else {
@@ -122,13 +122,13 @@ type TransitionBtn struct {
 }
 
 // CaseDetailPage — vaka detayı.
-templ CaseDetailPage(d CaseDetailView, transitions []TransitionBtn) {
+templ CaseDetailPage(d CaseDetailView, transitions []TransitionBtn, users []Opt, meID string) {
 	@Layout(d.Title) {
 		<div class="app">
 			@TopBar("/cases", "", 0)
 			<main class="panel">
 				<div class="content">
-					<div class="page">
+					<div class="page" data-refresh={ "/cases/" + d.ID }>
 						<a href="/cases" class="backlink">
 							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m14 6-6 6 6 6"></path></svg>
 							Vakalar
@@ -154,7 +154,7 @@ templ CaseDetailPage(d CaseDetailView, transitions []TransitionBtn) {
 										hx-post={ "/api/cases/cases/" + d.ID + "/state" }
 										hx-vals={ `{"state":"` + t.State + `"}` }
 										hx-target="body" hx-swap="none"
-										onclick="bitToast('{ t.Label }', 'ok')">
+										data-success={ "Durum güncellendi: " + t.Label }>
 										{ t.Label }
 									</button>
 								}
@@ -173,20 +173,78 @@ templ CaseDetailPage(d CaseDetailView, transitions []TransitionBtn) {
 								}
 								@SidePanel("Atamalar") {
 									@DetailList(d.Assignments, "Henüz atama yok.")
+									@FormPanel("Uzman ata", "/api/cases/cases/"+d.ID+"/assign", "Uzman atandı") {
+										@FieldSelect("Uzman", "expert_id", users)
+										@FieldSelect("Rol", "role", []Opt{
+											{Value: "expert", Label: "Uzman"},
+											{Value: "lawyer", Label: "Avukat"},
+											{Value: "triage", Label: "Triyaj"},
+										})
+										@SubmitBtn("Ata")
+									}
 								}
 								@SidePanel("Randevular") {
 									@DetailList(d.Appointments, "Randevu yok.")
+									@FormPanel("Randevu planla", "/api/cases/cases/"+d.ID+"/appointments", "Randevu planlandı") {
+										@FieldSelect("Uzman", "expert_id", users)
+										@FieldTime("Başlangıç", "starts_at", true)
+										@FieldNum("Süre (dk)", "duration_min", true, "15", "15", "60")
+										@SubmitBtn("Planla")
+									}
 								}
 								@SidePanel("Deliller") {
 									@DetailList(d.Evidence, "Delil eklenmemiş.")
+									@FormPanelUpload("Delil yükle", "/api/evidence", "Delil yüklendi") {
+										<input type="hidden" name="case_id" value={ d.ID }/>
+										<input type="hidden" name="uploaded_by" value={ meID }/>
+										<label class="field">
+											<span>Dosya</span>
+											<input class="input" type="file" name="file" required/>
+										</label>
+										@SubmitBtn("Yükle")
+									}
 								}
 							</div>
 							<div class="grid" style="gap:16px">
 								@SidePanel("Görüşmeler") {
 									@DetailList(d.Threads, "Görüşme yok.")
+									@FormPanel("Görüşme aç", "/api/comms/threads", "Görüşme açıldı") {
+										<input type="hidden" name="case_id" value={ d.ID }/>
+										@FieldSelect("Tür", "kind", []Opt{
+											{Value: "victim_expert", Label: "Danışan ↔ Uzman"},
+											{Value: "victim_lawyer", Label: "Danışan ↔ Avukat"},
+											{Value: "triage", Label: "Triyaj"},
+										})
+										<label class="field">
+											<span>Katılımcılar (2+)</span>
+											<select class="select" name="participant_id" multiple size="4" required>
+												for _, u := range users {
+													<option value={ u.Value }>{ u.Label }</option>
+												}
+											</select>
+										</label>
+										@SubmitBtn("Görüşmeyi aç")
+									}
 								}
 								@SidePanel("Hukuki Talepler") {
 									@DetailList(d.Legal, "Talep yok.")
+									@FormPanel("Talep oluştur", "/api/legal/requests", "Talep oluşturuldu") {
+										<input type="hidden" name="case_id" value={ d.ID }/>
+										<input type="hidden" name="requester_id" value={ meID }/>
+										@FieldSelect("Tür", "type", []Opt{
+											{Value: "advisory", Label: "Danışmanlık"},
+											{Value: "wrongful_termination", Label: "İşten çıkarma"},
+											{Value: "compensation", Label: "Tazminat"},
+											{Value: "workplace_claim", Label: "İşyeri talebi"},
+											{Value: "criminal_complaint", Label: "Suç duyurusu"},
+										})
+										@FieldArea("Özet", "summary", true, 3)
+										<label class="field">
+											<span>Sonu tarihi (opsiyonel)</span>
+											<input class="input" type="date" name="deadline"/>
+										</label>
+										@SubmitBtn("Talebi kaydet")
+									}
 								}
 							</div>
 						</div>
@@ -247,7 +305,7 @@ type AppRow struct {
 }
 
 // ApplicationsPage — triyaj kuyruğu.
-templ ApplicationsPage(rows []AppRow, status string, triaged int, pending int) {
+templ ApplicationsPage(rows []AppRow, status string, triaged int, pending int, meID string) {
 	@Layout("Başvurular") {
 		<div class="app">
 			@TopBar("/applications", "", pending)
@@ -255,6 +313,7 @@ templ ApplicationsPage(rows []AppRow, status string, triaged int, pending int) {
 				<div class="content">
 					<div class="page">
 						@PageHead("Başvurular", "Triyaj kuyruğu — önceliğe göre sıralı.", len(rows), "kayıt")
+						<div data-refresh={ "/applications?status=" + status }>
 						@StatGrid([]Stat{
 							{Label: "Bekleyen", Value: itoa2(pending), Hint: "triyaj", Tone: toneIf(pending > 0, "warn")},
 							{Label: "Triyaj edilen", Value: itoa2(triaged), Hint: "işlendi", Tone: "good"},
@@ -265,6 +324,29 @@ templ ApplicationsPage(rows []AppRow, status string, triaged int, pending int) {
 							{Label: "Triyaj edildi", Value: "triaged"},
 							{Label: "Vakaya dönüştü", Value: "converted"},
 						}, status, "/applications")
+
+						<div class="card" style="margin-top:16px;padding:16px">
+							<div class="card__head"><h3>Yeni başvuru kaydet</h3></div>
+							<form class="formgrid" hx-post="/api/cases/applications" hx-target="body" hx-swap="none" data-success="Başvuru kaydedildi">
+								<input type="hidden" name="applicant_id" value={ meID }/>
+								@FieldSelect("Kategori", "category", []Opt{
+									{Value: "mobbing", Label: "Mobbing (sistematik baskı)"},
+									{Value: "harassment", Label: "Taciz"},
+									{Value: "discrimination", Label: "Ayrımcılık"},
+									{Value: "retaliation", Label: "Misilleme / intikam"},
+									{Value: "other", Label: "Diğer"},
+								})
+								@FieldArea("Tanım", "description", true, 2)
+								@FieldText("İletişim", "contact", false, "Telefon veya e-posta")
+								<label class="checkline">
+									<input type="checkbox" name="anonymous" value="on"/>
+									<span>Anonim başvuru</span>
+								</label>
+								<div>
+									@SubmitBtn("Başvuruyu kaydet")
+								</div>
+							</form>
+						</div>
 
 						<div class="grid" style="gap:12px;margin-top:16px">
 							if len(rows) == 0 {
@@ -299,18 +381,17 @@ templ ApplicationsPage(rows []AppRow, status string, triaged int, pending int) {
 										if r.Status == "new" {
 											@triageForm(r.ID)
 										} else if r.Status == "triaged" {
-											<button type="button" class="btn btn--sm"
-												hx-post={ "/api/cases/applications/" + r.ID + "/convert" }
-												hx-target="body" hx-swap="none"
-												onclick="bitToast('Vakaya dönüştürüldü', 'ok')">
-												Vakaya dönüştür
-											</button>
+											@FormPanel("Vakaya dönüştür", "/api/cases/applications/"+r.ID+"/convert", "Vaka oluşturuldu") {
+												@FieldText("Vaka başlığı", "title", true, "Kısa, tanınır bir başlık")
+												@SubmitBtn("Dönüştür")
+											}
 										} else {
 											<span class="badge badge--low">{ statusLabel(r.Status) }</span>
 										}
 									</div>
 								</section>
 							}
+						</div>
 						</div>
 					</div>
 				</div>
@@ -326,7 +407,7 @@ templ triageForm(appID string) {
 		<form class="triage__body"
 			hx-post={ "/api/cases/applications/" + appID + "/triage" }
 			hx-target="body" hx-swap="none"
-			onsubmit="setTimeout(()=>bitToast('Triyaj kaydedildi','ok'),200)">
+			data-success="Triyaj kaydedildi">
 			<label><input type="checkbox" name="ongoing" value="on"/> Devam ediyor</label>
 			<label><input type="checkbox" name="physical_risk" value="on"/> Fiziksel risk</label>
 			<label><input type="checkbox" name="health_impact" value="on"/> Sağlık etkisi</label>
@@ -351,7 +432,7 @@ type ApptRow struct {
 }
 
 // AppointmentsPage — randevu listesi.
-templ AppointmentsPage(rows []ApptRow, upcoming int) {
+templ AppointmentsPage(rows []ApptRow, upcoming int, cases []Opt, users []Opt) {
 	@Layout("Randevular") {
 		<div class="app">
 			@TopBar("/appointments", "", 0)
@@ -359,12 +440,28 @@ templ AppointmentsPage(rows []ApptRow, upcoming int) {
 				<div class="content">
 					<div class="page">
 						@PageHead("Randevular", "Planlanmış ve tamamlanmış görüşmeler.", len(rows), "kayıt")
+						<div data-refresh="/appointments">
 						@StatGrid([]Stat{
 							{Label: "Yaklaşan", Value: itoa2(upcoming), Hint: "planlı", Tone: "info"},
 						})
+
+						<div class="card" style="margin-top:16px;padding:16px">
+							<div class="card__head"><h3>Randevu planla</h3></div>
+							<form class="formgrid" hx-post="/api/cases/cases/{case_id}/appointments"
+								hx-target="body" hx-swap="none" data-success="Randevu planlandı">
+								@FieldSelect("Vaka", "case_id", cases)
+								@FieldSelect("Uzman", "expert_id", users)
+								@FieldTime("Başlangıç", "starts_at", true)
+								@FieldNum("Süre (dk)", "duration_min", true, "15", "15", "60")
+								<div>
+									@SubmitBtn("Randevuyu kaydet")
+								</div>
+							</form>
+						</div>
+
 						<div class="card" style="margin-top:16px">
 							if len(rows) == 0 {
-								@EmptyState("Randevu yok", "Vaka detayından randevu planlayabilirsiniz.", "Vakalara git", "/cases")
+								@EmptyState("Randevu yok", "Yukarıdaki formdan randevu planlayabilirsiniz.", "", "")
 							} else {
 								<table class="table">
 									<thead>
@@ -383,6 +480,7 @@ templ AppointmentsPage(rows []ApptRow, upcoming int) {
 									</tbody>
 								</table>
 							}
+						</div>
 						</div>
 					</div>
 				</div>
@@ -428,7 +526,7 @@ type MsgItem struct {
 }
 
 // MessagesPage — mesajlaşma (iki kolon).
-templ MessagesPage(threads []ThreadItem, activeID string, msgs []MsgItem, activeKind string) {
+templ MessagesPage(threads []ThreadItem, activeID string, msgs []MsgItem, activeKind string, meID string, cases []Opt, users []Opt) {
 	@Layout("Mesajlar") {
 		<div class="app">
 			@TopBar("/messages", "", 0)
@@ -436,7 +534,7 @@ templ MessagesPage(threads []ThreadItem, activeID string, msgs []MsgItem, active
 				<div class="content">
 					<div class="page">
 						@PageHead("Mesajlar", "Uçtan uca görüşmeler.", len(threads), "görüşme")
-						<div class="msggrid">
+						<div class="msggrid" data-refresh={ "/messages?thread=" + activeID }>
 							<aside class="card card--flat msglist">
 								if len(threads) == 0 {
 									<p style="color:var(--muted);font-size:var(--fs-sm);padding:8px">Görüşme yok.</p>
@@ -452,6 +550,26 @@ templ MessagesPage(threads []ThreadItem, activeID string, msgs []MsgItem, active
 										<small>{ itoa2(t.Count) } mesaj · { statusLabel(t.State) }</small>
 									</a>
 								}
+								<details class="fpanel" style="margin:10px">
+									<summary class="btn btn--sm btn--ghost">Yeni görüşme</summary>
+									<form class="fpanel__body" hx-post="/api/comms/threads" hx-target="body" hx-swap="none" data-success="Görüşme açıldı">
+										@FieldSelect("Tür", "kind", []Opt{
+											{Value: "victim_expert", Label: "Danışan ↔ Uzman"},
+											{Value: "victim_lawyer", Label: "Danışan ↔ Avukat"},
+											{Value: "triage", Label: "Triyaj"},
+										})
+										@FieldSelect("Vaka", "case_id", OptList(cases, "Vakaya bağlı değil"))
+										<label class="field">
+											<span>Katılımcı seç (2+)</span>
+											<select class="select" name="participant_id" multiple size="4" required>
+												for _, u := range users {
+													<option value={ u.Value }>{ u.Label }</option>
+												}
+											</select>
+										</label>
+										@SubmitBtn("Görüşmeyi aç")
+									</form>
+								</details>
 							</aside>
 
 							<section class="card msgview">
@@ -463,9 +581,9 @@ templ MessagesPage(threads []ThreadItem, activeID string, msgs []MsgItem, active
 										<span class="spacer"></span>
 										<button type="button" class="btn btn--ghost btn--sm"
 											hx-post={ "/api/comms/threads/" + activeID + "/close" }
-											hx-vals={ `{"user_id":"staff"}` }
+											hx-vals={ `{"user_id":"` + meID + `"}` }
 											hx-target="body" hx-swap="none"
-											onclick="bitToast('Görüşme kapatıldı', 'ok')">
+											data-success="Görüşme kapatıldı">
 											Kapat
 										</button>
 									</header>
@@ -482,9 +600,9 @@ templ MessagesPage(threads []ThreadItem, activeID string, msgs []MsgItem, active
 									</div>
 									<form class="msgform"
 										hx-post={ "/api/comms/threads/" + activeID + "/messages" }
-										hx-target="#msg-body" hx-swap="beforeend"
-										onsubmit="this.reset()">
-										<input type="hidden" name="sender_id" value="staff"/>
+										hx-target="body" hx-swap="none"
+										data-success="Gönderildi">
+										<input type="hidden" name="sender_id" value={ meID }/>
 										<textarea class="textarea" name="body" rows="2" placeholder="Mesaj yazın…" required></textarea>
 										<button type="submit" class="btn btn--sm">Gönder</button>
 									</form>
@@ -531,7 +649,7 @@ type EvidRow struct {
 }
 
 // EvidencePage — delil kasası.
-templ EvidencePage(rows []EvidRow, sealed int, total int) {
+templ EvidencePage(rows []EvidRow, sealed int, total int, cases []Opt, meID string) {
 	@Layout("Delil Kasası") {
 		<div class="app">
 			@TopBar("/evidence", "", 0)
@@ -539,13 +657,31 @@ templ EvidencePage(rows []EvidRow, sealed int, total int) {
 				<div class="content">
 					<div class="page">
 						@PageHead("Delil Kasası", "Değişmez zincir · blake3 + Ed25519 mühür.", len(rows), "delil")
+						<div data-refresh="/evidence">
 						@StatGrid([]Stat{
 							{Label: "Toplam", Value: itoa2(total), Hint: "delil", Tone: "info"},
 							{Label: "Mühürlü", Value: itoa2(sealed), Hint: "doğrulanabilir", Tone: "good"},
 						})
+
+						<div class="card" style="margin-top:16px;padding:16px">
+							<div class="card__head"><h3>Delil yükle</h3></div>
+							<form class="formgrid" hx-post="/api/evidence" hx-target="body" hx-swap="none"
+								hx-encoding="multipart/form-data" data-success="Delil yüklendi">
+								@FieldSelect("Vaka", "case_id", OptList(cases, "Vakaya bağlı değil"))
+								<label class="field">
+									<span>Dosya</span>
+									<input class="input" type="file" name="file" required/>
+								</label>
+								<input type="hidden" name="uploaded_by" value={ meID }/>
+								<div>
+									@SubmitBtn("Yükle")
+								</div>
+							</form>
+						</div>
+
 						<div class="card" style="margin-top:16px">
 							if len(rows) == 0 {
-								@EmptyState("Delil yok", "Vaka detayından dosya yükleyerek başlayın.", "Vakalara git", "/cases")
+								@EmptyState("Delil yok", "Yukarıdaki formdan dosya yükleyerek başlayın.", "", "")
 							} else {
 								<table class="table">
 									<thead>
@@ -566,21 +702,34 @@ templ EvidencePage(rows []EvidRow, sealed int, total int) {
 												<td class="mono">{ r.Digest }</td>
 												<td style="color:var(--muted);font-size:var(--fs-sm)">{ r.Created }</td>
 												<td>
-													if r.State == "sealed" {
-														<button type="button" class="chip"
-															hx-post={ "/api/evidence/" + r.ID + "/verify" }
-															hx-vals={ `{"actor_id":"staff"}` }
-															hx-target="body" hx-swap="none"
-															onclick="bitToast('Doğrulama isteği gönderildi', 'ok')">
-															Doğrula
-														</button>
-													}
+													<div class="chips">
+														if r.State == "sealed" {
+															<button type="button" class="chip"
+																hx-post={ "/api/evidence/" + r.ID + "/verify" }
+																hx-vals={ `{"actor_id":"` + meID + `"}` }
+																hx-target="body" hx-swap="none"
+																data-success="Doğrulandı">
+																Doğrula
+															</button>
+														} else {
+															@FormPanelUpload("Mühürle", "/api/evidence/"+r.ID+"/seal", "Mühürlendi") {
+																<input type="hidden" name="actor_id" value={ meID }/>
+																<label class="field">
+																	<span>Orijinal dosya (içerik doğrulaması)</span>
+																	<input class="input" type="file" name="file" required/>
+																</label>
+																<small style="color:var(--muted)">Mühür, dosyanın blake3 özeti üzerinden atılır.</small>
+																@SubmitBtn("Mühürle")
+															}
+														}
+													</div>
 												</td>
 											</tr>
 										}
 									</tbody>
 								</table>
 							}
+						</div>
 						</div>
 					</div>
 				</div>
@@ -605,7 +754,7 @@ type LegalView struct {
 }
 
 // LegalPage — hukuki talepler.
-templ LegalPage(rows []LegalView, status string, open int) {
+templ LegalPage(rows []LegalView, status string, open int, cases []Opt, users []Opt, meID string) {
 	@Layout("Hukuki") {
 		<div class="app">
 			@TopBar("/legal", "", 0)
@@ -613,6 +762,7 @@ templ LegalPage(rows []LegalView, status string, open int) {
 				<div class="content">
 					<div class="page">
 						@PageHead("Hukuki Talepler", "Avukat eşleştirme ve süre takibi.", len(rows), "talep")
+						<div data-refresh={ "/legal?state=" + status }>
 						@StatGrid([]Stat{
 							{Label: "Açık", Value: itoa2(open), Hint: "işlemde", Tone: "warn"},
 						})
@@ -623,9 +773,33 @@ templ LegalPage(rows []LegalView, status string, open int) {
 							{Label: "Aktif", Value: "active"},
 							{Label: "Kapandı", Value: "closed"},
 						}, status, "/legal")
+
+						<div class="card" style="margin-top:16px;padding:16px">
+							<div class="card__head"><h3>Yeni hukuki talep</h3></div>
+							<form class="formgrid" hx-post="/api/legal/requests" hx-target="body" hx-swap="none" data-success="Talep oluşturuldu">
+								<input type="hidden" name="requester_id" value={ meID }/>
+								@FieldSelect("Vaka", "case_id", cases)
+								@FieldSelect("Tür", "type", []Opt{
+									{Value: "advisory", Label: "Danışmanlık"},
+									{Value: "wrongful_termination", Label: "İşten çıkarma"},
+									{Value: "compensation", Label: "Tazminat"},
+									{Value: "workplace_claim", Label: "İşyeri talebi"},
+									{Value: "criminal_complaint", Label: "Suç duyurusu"},
+								})
+								@FieldArea("Özet", "summary", true, 2)
+								<label class="field">
+									<span>Sonu tarihi (opsiyonel)</span>
+									<input class="input" type="date" name="deadline"/>
+								</label>
+								<div>
+									@SubmitBtn("Talebi kaydet")
+								</div>
+							</form>
+						</div>
+
 						<div class="card" style="margin-top:16px">
 							if len(rows) == 0 {
-								@EmptyState("Talep yok", "Vaka detayından hukuki talep oluşturabilirsiniz.", "Vakalara git", "/cases")
+								@EmptyState("Talep yok", "Yukarıdaki formdan hukuki talep oluşturabilirsiniz.", "", "")
 							} else {
 								<table class="table">
 									<thead>
@@ -646,24 +820,24 @@ templ LegalPage(rows []LegalView, status string, open int) {
 													}
 												</td>
 												<td>
-													if r.Status == "open" {
-														<button type="button" class="chip"
-															hx-post={ "/api/legal/requests/" + r.ID + "/match" }
-															hx-vals={ `{"lawyer_id":"lawyer-1"}` }
-															hx-target="body" hx-swap="none"
-															onclick="bitToast('Avukat atandı', 'ok')">
-															Avukat ata
-														</button>
-													}
-													if r.CaseID != "" {
-														<a class="chip" href={ templ.URL("/cases/" + r.CaseID) }>Vaka</a>
-													}
+													<div class="chips">
+														if r.Status == "open" {
+															@FormPanel("Avukat ata", "/api/legal/requests/"+r.ID+"/match", "Avukat atandı") {
+																@FieldSelect("Avukat", "lawyer_id", OptList(users, "Seçin"))
+																@SubmitBtn("Ata")
+															}
+														}
+														if r.CaseID != "" {
+															<a class="chip" href={ templ.URL("/cases/" + r.CaseID) }>Vaka</a>
+														}
+													</div>
 												</td>
 											</tr>
 										}
 									</tbody>
 								</table>
 							}
+						</div>
 						</div>
 					</div>
 				</div>
@@ -715,7 +889,7 @@ type DonationView struct {
 }
 
 // FundingPage — kampanya + bağışlar.
-templ FundingPage(campaigns []CampaignView, donations []DonationView, totalRaised string) {
+templ FundingPage(campaigns []CampaignView, donations []DonationView, totalRaised string, meID string) {
 	@Layout("Fon") {
 		<div class="app">
 			@TopBar("/funding", "", 0)
@@ -723,10 +897,31 @@ templ FundingPage(campaigns []CampaignView, donations []DonationView, totalRaise
 				<div class="content">
 					<div class="page">
 						@PageHead("Bağış & Fon", "Kampanyalar, bağışlar ve makbuzlar.", len(campaigns), "kampanya")
+						<div data-refresh="/funding">
 						@StatGrid([]Stat{
 							{Label: "Toplam toplanan", Value: totalRaised, Hint: "TRY", Tone: "good"},
 							{Label: "Bağış", Value: itoa2(len(donations)), Hint: "işlem", Tone: "info"},
 						})
+
+						<div class="card" style="margin-top:16px;padding:16px">
+							<div class="card__head"><h3>Yeni kampanya</h3></div>
+							<form class="formgrid" hx-post="/api/funding/campaigns" hx-target="body" hx-swap="none" data-success="Kampanya oluşturuldu">
+								@FieldText("Başlık", "title", true, "Kampanya başlığı")
+								@FieldText("Slug", "slug", true, "kisa-tekil-ad")
+								@FieldNum("Hedef (TL)", "goal_tr", true, "100", "0.01", "5000")
+								<label class="field">
+									<span>Bitiş (opsiyonel)</span>
+									<input class="input" type="date" name="ends_at"/>
+								</label>
+								<label class="checkline">
+									<input type="checkbox" name="activate" value="on"/>
+									<span>Hemen aktifleştir</span>
+								</label>
+								<div>
+									@SubmitBtn("Kampanyayı kaydet")
+								</div>
+							</form>
+						</div>
 
 						<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));margin-top:16px">
 							for _, c := range campaigns {
@@ -740,10 +935,20 @@ templ FundingPage(campaigns []CampaignView, donations []DonationView, totalRaise
 										<span>/ { c.Goal }</span>
 									</div>
 									@ProgressBar(c.Progress, itoa2(c.Progress)+"% · "+itoa2(c.Donations)+" bağış")
+									if c.State == "active" {
+										@FormPanel("Bağış yap", "/api/funding/campaigns/"+c.Slug+"/donations", "Bağış alındı") {
+											<input type="hidden" name="donor_id" value={ meID }/>
+											@FieldNum("Tutar (TL)", "amount_tr", true, "1", "0.01", "100")
+											<input type="hidden" name="currency" value="TRY"/>
+											<input type="hidden" name="provider_ref" value="manual"/>
+											@FieldCheck("Anonim", "anonymous")
+											@SubmitBtn("Bağışı kaydet")
+										}
+									}
 								</section>
 							}
 							if len(campaigns) == 0 {
-								@EmptyState("Kampanya yok", "Bağış toplamak için bir kampanya oluşturun.", "", "")
+								@EmptyState("Kampanya yok", "Yukarıdaki formdan kampanya oluşturun.", "", "")
 							}
 						</div>
 
@@ -763,7 +968,7 @@ templ FundingPage(campaigns []CampaignView, donations []DonationView, totalRaise
 												<td><span class={ "badge", "badge--" + toneOr(d.Tone, "neutral") }>{ donationState(d.Status) }</span></td>
 												<td style="color:var(--muted);font-size:var(--fs-sm)">{ d.Date }</td>
 												<td>
-													<a class="chip" href={ templ.URL("/api/funding/donations/" + d.ID + "/receipt") }>Makbuz</a>
+													<a class="chip" target="_blank" href={ templ.URL("/api/funding/donations/" + d.ID + "/receipt") }>Makbuz</a>
 												</td>
 											</tr>
 										}
@@ -771,6 +976,7 @@ templ FundingPage(campaigns []CampaignView, donations []DonationView, totalRaise
 								</table>
 							}
 						</section>
+						</div>
 					</div>
 				</div>
 			</main>
@@ -831,7 +1037,7 @@ type ArticleAdminRow struct {
 }
 
 // ContentPage — makale yönetimi.
-templ ContentPage(rows []ArticleAdminRow) {
+templ ContentPage(rows []ArticleAdminRow, meID string) {
 	@Layout("İçerik") {
 		<div class="app">
 			@TopBar("/content", "", 0)
@@ -839,6 +1045,30 @@ templ ContentPage(rows []ArticleAdminRow) {
 				<div class="content">
 					<div class="page">
 						@PageHead("İçerik", "Rehber ve makale yönetimi.", len(rows), "makale")
+						<div data-refresh="/content">
+
+						<div class="card" style="margin-top:16px;padding:16px">
+							<div class="card__head"><h3>Yeni makale</h3></div>
+							<form class="formgrid" hx-post="/api/content/articles" hx-target="body" hx-swap="none" data-success="Makale kaydedildi">
+								<input type="hidden" name="author_id" value={ meID }/>
+								@FieldText("Başlık", "title", true, "Rehber başlığı")
+								@FieldText("Slug", "slug", true, "kisa-tekil-ad")
+								@FieldSelect("Dil", "locale", []Opt{
+									{Value: "tr", Label: "Türkçe"},
+									{Value: "en", Label: "English"},
+								})
+								@FieldText("Özet", "summary", true, "Bir cümlelik özet")
+								@FieldArea("İçerik", "body", true, 5)
+								<label class="checkline">
+									<input type="checkbox" name="publish" value="on"/>
+									<span>Hemen yayınla</span>
+								</label>
+								<div>
+									@SubmitBtn("Makaleyi kaydet")
+								</div>
+							</form>
+						</div>
+
 						<div class="card" style="margin-top:16px">
 							if len(rows) == 0 {
 								@EmptyState("Makale yok", "İlk rehber makalesini oluşturun.", "", "")
@@ -863,21 +1093,24 @@ templ ContentPage(rows []ArticleAdminRow) {
 												<td class="num">{ a.Reading }</td>
 												<td style="color:var(--muted);font-size:var(--fs-sm)">{ a.Date }</td>
 												<td>
-													if a.State == "draft" {
-														<button type="button" class="chip"
-															hx-post={ "/api/content/articles/" + a.ID + "/publish" }
-															hx-target="body" hx-swap="none"
-															onclick="bitToast('Yayınlandı', 'ok')">
-															Yayınla
-														</button>
-													}
-													<a class="chip" href="/guides">Görüntüle</a>
+													<div class="chips">
+														if a.State == "draft" {
+															<button type="button" class="chip"
+																hx-post={ "/api/content/articles/" + a.ID + "/publish" }
+																hx-target="body" hx-swap="none"
+																data-success="Yayınlandı">
+																Yayınla
+															</button>
+														}
+														<a class="chip" href="/guides">Görüntüle</a>
+													</div>
 												</td>
 											</tr>
 										}
 									</tbody>
 								</table>
 							}
+						</div>
 						</div>
 					</div>
 				</div>

@@ -1,0 +1,77 @@
+package views
+
+// ── Ayarlar ────────────────────────────────────────────────────────────────
+
+// SettingsView — ayarlar sayfası verisi.
+type SettingsView struct {
+	UserID      string
+	Email       string
+	DisplayName string
+	Active      bool
+}
+
+// SettingsPage — profil + parola ayarları.
+templ SettingsPage(v SettingsView) {
+	@Layout("Ayarlar") {
+		<div class="app">
+			@TopBar("/settings", "", 0)
+			<main class="panel">
+				<div class="content">
+					<div class="page">
+						@PageHead("Ayarlar", "Profil bilgileri ve parola yönetimi.", -1, "")
+
+						<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:16px">
+							<section class="card" style="padding:16px" data-refresh="/settings">
+								<div class="card__head"><h3>Profil</h3></div>
+								<form class="formgrid" hx-post="/settings/profile" hx-target="body" hx-swap="none" data-success="Profil güncellendi">
+									@KV("E-posta", v.Email)
+									<input type="hidden" name="user_id" value={ v.UserID }/>
+									@FieldTextValue("Görünen ad", "display_name", v.DisplayName, true)
+									<div>
+										@SubmitBtn("Kaydet")
+									</div>
+								</form>
+							</section>
+
+							<section class="card" style="padding:16px" data-refresh="/settings">
+								<div class="card__head"><h3>Parola</h3></div>
+								<form class="formgrid" hx-post="/settings/password" hx-target="body" hx-swap="none" data-success="Parola güncellendi">
+									<label class="field">
+										<span>Mevcut parola</span>
+										<input class="input" type="password" name="current_password" autocomplete="current-password" required/>
+									</label>
+									<label class="field">
+										<span>Yeni parola</span>
+										<input class="input" type="password" name="new_password" autocomplete="new-password" minlength="12" required/>
+									</label>
+									<small style="color:var(--muted)">En az 12 karakter; yalnız rakam olamaz.</small>
+									<div>
+										@SubmitBtn("Parolayı değiştir")
+									</div>
+								</form>
+							</section>
+
+							<section class="card" style="padding:16px">
+								<div class="card__head"><h3>Hesap</h3></div>
+								@KV("Durum", boolAttrLabel(v.Active))
+								@KV("Oturum", "İmzalı çerez · 24 saat")
+								<form hx-post="/logout" hx-swap="none">
+									<button type="submit" class="btn btn--ghost btn--sm" data-success="Çıkış yapıldı">
+										Çıkış yap
+									</button>
+								</form>
+							</section>
+						</div>
+					</div>
+				</div>
+			</main>
+		</div>
+	}
+}
+
+func boolAttrLabel(b bool) string {
+	if b {
+		return "Etkin"
+	}
+	return "Devre dışı"
+}

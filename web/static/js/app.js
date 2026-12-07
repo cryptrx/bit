@@ -164,7 +164,6 @@
 
   // ── HTMX entegrasyonu ──────────────────────────────────────────────────
   document.addEventListener('htmx:afterSwap', function (e) {
-    // HTMX yanıtında HX-Trigger başlığı varsa toast göster
     const trigger = e.detail.xhr && e.detail.xhr.getResponseHeader('HX-Trigger');
     if (trigger) {
       try {
@@ -174,8 +173,119 @@
     }
   });
 
+  // JSON yanıtları DOM'a yazılmaz — toast + tazeleme afterRequest'te yapılır.
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    const ct = e.detail.xhr && e.detail.xhr.getResponseHeader('Content-Type');
+    if (ct && ct.indexOf('application/json') === 0) e.detail.shouldSwap = false;
+  });
+
+  // Başarılı POST/PUT/DELETE sonrası: toast + ilgili kapsayıcıyı tazele.
+  document.addEventListener('htmx:afterRequest', function (e) {
+    const xhr = e.detail.xhr;
+    const method = (e.detail.requestConfig && e.detail.requestConfig.verb || 'get').toLowerCase();
+    if (!xhr || method === 'get') return;
+    if (xhr.status < 200 || xhr.status >= 300) return;
+
+    const el = e.detail.elt || (e.detail.requestConfig && e.detail.requestConfig.elt);
+    const form = el && el.closest ? (el.tagName === 'FORM' ? el : el.closest('form')) : null;
+    if (form) form.reset();
+
+    // Toast: sunucu HX-Trigger vermediyse yerel etiket/genel mesaj
+    if (!xhr.getResponseHeader('HX-Trigger')) {
+      bitToast(el && el.getAttribute('data-success') || 'Kaydedildi', 'ok');
+    }
+
+    // Modal/form panelleri kapat
+    const dlg = el && el.closest ? el.closest('dialog') : null;
+    if (dlg && dlg.open) dlg.close();
+
+    const scope = el && el.closest ? el.closest('[data-refresh]') : null;
+    if (!scope) return;
+    const url = scope.getAttribute('data-refresh') || window.location.href;
+    refreshScope(scope, url);
+  });
+
+  // Aynı URL'den sadece [data-refresh] kapsayıcısını çek ve değiştir.
+  function refreshScope(scope, url) {
+    fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (res) { return res.text(); })
+      .then(function (html) {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const fresh = doc.querySelector('[data-refresh]');
+        if (fresh) {
+          htmx.process(fresh);
+          scope.replaceWith(fresh);
+        } else {
+          window.location.reload();
+        }
+      })
+      .catch(function () { /* sessiz: toast zaten gösterildi */ });
+  }
+
+  // Hata gövdesinden Türkçe mesajı çıkar; yoksa durum koduna düş.
+  function errText(xhr) {
+    try {
+      const data = JSON.parse(xhr.responseText);
+      if (data && data.error) return data.error;
+    } catch (err) { /* yoksay */ }
+    return 'İşlem başarısız (HTTP ' + (xhr.status || '?') + ')';
+  }
+
   document.addEventListener('htmx:responseError', function (e) {
-    bitToast('İşlem başarısız: ' + (e.detail.xhr.status || 'hata'), 'err');
+    bitToast(errText(e.detail.xhr), 'err');
+  });
+
+  // buton meşguliyeti: çift POST engeli
+  document.addEventListener('htmx:beforeRequest', function (e) {
+    const el = e.detail.elt;
+    const btn = el && el.closest ? el.closest('button') : null;
+    if (btn) btn.classList.add('is-busy');
+  });
+  document.addEventListener('htmx:afterRequest', function (e) {
+    const el = e.detail.elt;
+    const btn = el && el.closest ? el.closest('button') : null;
+    if (btn) btn.classList.remove('is-busy');
+  });
+
+  // İstek öncesi normalizasyon:
+  //  1. yoldaki {case_id} rozetini form alanından doldur
+  //  2. datetime-local / date → RFC3339
+  //  3. "1.234,56" TRY alanları → *_minor kuruş
+  document.addEventListener('htmx:configRequest', function (e) {
+    const p = e.detail.parameters || {};
+
+    if (p.case_id && e.detail.path && e.detail.path.indexOf('{case_id}') >= 0) {
+      e.detail.path = e.detail.path.replace('{case_id}', encodeURIComponent(p.case_id));
+      delete p.case_id;
+    }
+
+    ['starts_at', 'deadline', 'ends_at'].forEach(function (k) {
+      const v = p[k];
+      if (!v) return;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { p[k] = v + 'T00:00:00Z'; return; }
+      const d = new Date(v); // datetime-local ("2026-12-09T14:30")
+      if (!isNaN(d)) p[k] = d.toISOString();
+    });
+
+    function toMinor(raw) {
+      const n = parseFloat(String(raw).replace(/\./g, '').replace(',', '.'));
+      return isNaN(n) ? null : Math.round(n * 100);
+    }
+    if (p.amount_tr !== undefined) {
+      const m = toMinor(p.amount_tr);
+      if (m === null || m < 100) { bitToast('Geçerli bir tutar girin (en az 1,00 TL)', 'err'); e.preventDefault(); return; }
+      p.amount_minor = m; delete p.amount_tr;
+    }
+    if (p.goal_tr !== undefined) {
+      const m = toMinor(p.goal_tr);
+      if (m === null || m < 100) { bitToast('Geçerli bir hedef girin (en az 1,00 TL)', 'err'); e.preventDefault(); return; }
+      p.goal_minor = m; delete p.goal_tr;
+    }
+
+    // anonim / publish / activate checkbox → "1"
+    ['anonymous', 'publish', 'activate'].forEach(function (k) {
+      if (p[k] === 'on') p[k] = '1';
+    });
   });
 
   // ── Zaman çizelgesi: ay kaydırıcı ────────────────────────────────────

@@ -80,6 +80,7 @@ type AssignmentRow struct {
 // AppointmentRow — randevu satırı.
 type AppointmentRow struct {
 	ID          string
+	CaseID      string
 	ExpertID    string
 	StartsAt    time.Time
 	DurationMin int
@@ -171,7 +172,7 @@ func (r *Repo) assignments(ctx context.Context, caseID string) ([]AssignmentRow,
 
 func (r *Repo) appointments(ctx context.Context, caseID string) ([]AppointmentRow, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id::text, expert_id, starts_at, duration_min, status FROM appointments
+		SELECT id::text, case_id::text, expert_id, starts_at, duration_min, status FROM appointments
 		WHERE case_id = $1 ORDER BY starts_at DESC`, caseID)
 	if err != nil {
 		return nil, err
@@ -180,7 +181,7 @@ func (r *Repo) appointments(ctx context.Context, caseID string) ([]AppointmentRo
 	var out []AppointmentRow
 	for rows.Next() {
 		var a AppointmentRow
-		if scanErr := rows.Scan(&a.ID, &a.ExpertID, &a.StartsAt, &a.DurationMin, &a.Status); scanErr != nil {
+		if scanErr := rows.Scan(&a.ID, &a.CaseID, &a.ExpertID, &a.StartsAt, &a.DurationMin, &a.Status); scanErr != nil {
 			return nil, scanErr
 		}
 		out = append(out, a)
@@ -194,7 +195,7 @@ func (r *Repo) AllAppointments(ctx context.Context, limit int) ([]AppointmentRow
 		limit = 50
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT id::text, expert_id, starts_at, duration_min, status FROM appointments
+		SELECT id::text, case_id::text, expert_id, starts_at, duration_min, status FROM appointments
 		ORDER BY starts_at DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -203,7 +204,7 @@ func (r *Repo) AllAppointments(ctx context.Context, limit int) ([]AppointmentRow
 	var out []AppointmentRow
 	for rows.Next() {
 		var a AppointmentRow
-		if scanErr := rows.Scan(&a.ID, &a.ExpertID, &a.StartsAt, &a.DurationMin, &a.Status); scanErr != nil {
+		if scanErr := rows.Scan(&a.ID, &a.CaseID, &a.ExpertID, &a.StartsAt, &a.DurationMin, &a.Status); scanErr != nil {
 			return nil, scanErr
 		}
 		out = append(out, a)
@@ -607,4 +608,47 @@ func (r *Repo) CountsAll(ctx context.Context) (Counts, error) {
 		  (SELECT count(*)::int FROM evidence_items)`).
 		Scan(&c.PendingApps, &c.OpenCases, &c.UpcomingAppt, &c.UnreadMsgs, &c.LegalOpen, &c.EvidenceTot)
 	return c, err
+}
+
+// ── Kullanıcı seçicileri ──────────────────────────────────────────────────
+
+// UserOption — açılır listede kullanıcı satırı.
+type UserOption struct {
+	ID          string
+	DisplayName string
+	Email       string
+}
+
+// Label — "Ad (e-posta)" biçiminde görünen ad.
+func (u UserOption) Label() string {
+	if u.DisplayName != "" {
+		return u.DisplayName
+	}
+	return u.Email
+}
+
+// Users — etkin kullanıcılar (atama/görüşme seçicileri).
+func (r *Repo) Users(ctx context.Context, limit int) ([]UserOption, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 200
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT id::text, display_name, email
+		FROM users
+		WHERE is_active
+		ORDER BY created_at
+		LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UserOption
+	for rows.Next() {
+		var u UserOption
+		if scanErr := rows.Scan(&u.ID, &u.DisplayName, &u.Email); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }

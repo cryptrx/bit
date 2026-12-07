@@ -17,6 +17,9 @@ type UserRepository interface {
 	ExistsByEmail(ctx context.Context, email string) (bool, error)
 	Create(ctx context.Context, u domain.UserAccount) (string, error)
 	FindByEmail(ctx context.Context, email string) (domain.UserAccount, error)
+	FindByID(ctx context.Context, id string) (domain.UserAccount, error)
+	UpdatePassword(ctx context.Context, id, passwordHash string) error
+	UpdateDisplayName(ctx context.Context, id, displayName string) error
 }
 
 // Hasher — parola hash'leme portu.

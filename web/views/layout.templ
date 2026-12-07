@@ -17,7 +17,7 @@ templ Layout(title string) {
 			<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"/>
 			<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700;800&display=swap"/>
 			<link rel="stylesheet" href="/static/css/app.css"/>
-			<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+			<script src="/static/vendor/htmx.min.js"></script>
 			<script>
 				(function () {
 					try {
@@ -54,6 +54,7 @@ templ TopBar(active string, userID string, alerts int) {
 			@navLink("/content", "İçerik", active)
 			@navLink("/guides", "Rehber", active)
 			@navLink("/audit", "Denetim", active)
+			@navLink("/settings", "Ayarlar", active)
 		</nav>
 		<div class="top__right">
 			<button class="searchbtn" type="button" onclick="bitOpenCmdk()" aria-label="Komut paleti aç">

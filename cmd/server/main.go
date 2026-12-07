@@ -120,7 +120,7 @@ func run() error {
 	fundClock := fundapp.NewClock()
 	legalHandler := legaladapters.NewHandler(
 		legalapp.NewCreateRequest(legalUoW, legalClock),
-		legalapp.NewMatchLawyer(legalUoW, legaladapters.NewStaticLawyers(), legalClock),
+		legalapp.NewMatchLawyer(legalUoW, legaladapters.NewUserLawyers(pool), legalClock),
 		legalapp.NewCloseRequest(legalUoW, legalClock),
 		legaladapters.NewPgRequestRepo(pool),
 	)
@@ -140,8 +140,8 @@ func run() error {
 		caseapp.NewFileApplication(casesUoW, clock),
 		caseapp.NewTriageApplication(casesUoW, clock),
 		caseapp.NewConvertToCase(casesUoW, clock),
-		caseapp.NewAssignExpert(casesUoW, casesadapters.NewStaticExperts(), clock),
-		caseapp.NewScheduleAppointment(casesUoW, casesadapters.NewStaticExperts(), clock),
+		caseapp.NewAssignExpert(casesUoW, casesadapters.NewUserExperts(pool), clock),
+		caseapp.NewScheduleAppointment(casesUoW, casesadapters.NewUserExperts(pool), clock),
 		caseapp.NewChangeCaseState(casesUoW, clock),
 		appRepo, caseRepo,
 	)
@@ -149,6 +149,9 @@ func run() error {
 	identity := adapters.NewHandler(
 		application.NewRegisterUser(repo, hasher, pub),
 		application.NewAuthenticateUser(repo, hasher),
+		application.NewChangePassword(repo, hasher),
+		application.NewChangeDisplayName(repo),
+		application.NewGetProfile(repo),
 		sessions,
 	)
 
@@ -289,6 +292,9 @@ func buildRouter(pool pinger, sessions *session.Manager, identity *adapters.Hand
 		r.Use(requireAuth(sessions))
 		r.Get("/dashboard", dashboardHandler.Page)
 		r.Get("/dashboard/cases", dashboardHandler.CaseSwitcher)
+		r.Get("/settings", identity.Settings)
+		r.Post("/settings/profile", identity.UpdateDisplayName)
+		r.Post("/settings/password", identity.ChangePassword)
 
 		// liste/detay sayfaları
 		r.Get("/cases", pagesHandler.Cases)

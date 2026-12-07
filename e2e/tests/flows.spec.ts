@@ -122,21 +122,21 @@ test('delil yüklenir, Rust ile mühürlenir ve doğrulanır', async ({ page }) 
 
 // ── 6. Hukuki talep: eşleşme ──────────────────────────────────────────────
 test('hukuki talep açılır ve uygun avukatla eşleşir', async ({ page }) => {
-  await registerAndLogin(page);
+  const { userId } = await registerAndLogin(page);
 
   const reqRes = await page.request.post('/api/legal/requests', {
-    form: { type: 'compensation', summary: 'E2E tazminat talebi', requester_id: 'e2e' },
+    form: { type: 'compensation', summary: 'E2E tazminat talebi', requester_id: userId },
   });
   expect(reqRes.status()).toBe(201);
   const { id } = await reqRes.json();
 
   const matchRes = await page.request.post(`/api/legal/requests/${id}/match`, {
-    form: { lawyer_id: 'lawyer-1' },
+    form: { lawyer_id: userId },
   });
   expect(matchRes.status()).toBe(200);
   const matched = await matchRes.json();
   expect(matched.status).toBe('matched');
-  expect(matched.lawyer_id).toBe('lawyer-1');
+  expect(matched.lawyer_id).toBe(userId);
 });
 
 // ── 7. Bağış: idempotency ─────────────────────────────────────────────────

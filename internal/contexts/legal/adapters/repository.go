@@ -163,3 +163,21 @@ func (s *StaticLawyers) GetLawyer(_ context.Context, id string) (domain.Lawyer, 
 	}
 	return l, nil
 }
+
+// UserLawyers — users tablosundan avukat kadrosu (identity bağlamının
+// geliştirme aşamasındaki çözümü; üretimde servis çağrısına dönüşür).
+type UserLawyers struct{ pool *pgxpool.Pool }
+
+// NewUserLawyers — havuzdan okuyan kadro üretir.
+func NewUserLawyers(pool *pgxpool.Pool) *UserLawyers { return &UserLawyers{pool: pool} }
+
+// GetLawyer — etkin kullanıcıyı avukat olarak döner.
+func (u *UserLawyers) GetLawyer(ctx context.Context, id string) (domain.Lawyer, error) {
+	var active bool
+	err := u.pool.QueryRow(ctx,
+		`SELECT is_active FROM users WHERE id = $1::uuid`, id).Scan(&active)
+	if err != nil {
+		return domain.Lawyer{}, fmt.Errorf("avukat bulunamadı: %s", id)
+	}
+	return domain.Lawyer{ID: id, Active: active, Verified: true, MaxCases: 12}, nil
+}

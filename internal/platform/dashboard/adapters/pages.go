@@ -20,6 +20,7 @@ type PagesRepo interface {
 	Applications(ctx context.Context, status string, limit int) ([]dashboard.ApplicationRow, error)
 	AllAppointments(ctx context.Context, limit int) ([]dashboard.AppointmentRow, error)
 	AllEvidence(ctx context.Context, limit int) ([]dashboard.EvidenceRow, error)
+	Users(ctx context.Context, limit int) ([]dashboard.UserOption, error)
 	Threads(ctx context.Context, limit int) ([]dashboard.ThreadListRow, error)
 	ThreadMessages(ctx context.Context, threadID string, limit int) ([]dashboard.MessageBox, error)
 	Campaigns(ctx context.Context, limit int) ([]dashboard.CampaignRow, error)
@@ -49,6 +50,37 @@ func (h *PagesHandler) counts(r *http.Request) views.CountsView {
 		PendingApps: c.PendingApps, OpenCases: c.OpenCases, Upcoming: c.UpcomingAppt,
 		Unread: c.UnreadMsgs, LegalOpen: c.LegalOpen, Evidence: c.EvidenceTot,
 	}
+}
+
+func (h *PagesHandler) userID(r *http.Request) string {
+	id, _ := h.sessions.Get(r)
+	return id
+}
+
+// userOpts — uzman seçici için kullanıcı seçenekleri.
+func (h *PagesHandler) userOpts(r *http.Request) []views.Opt {
+	users, err := h.repo.Users(r.Context(), 200)
+	if err != nil {
+		return nil
+	}
+	out := make([]views.Opt, 0, len(users))
+	for _, u := range users {
+		out = append(out, views.Opt{Value: u.ID, Label: u.Label()})
+	}
+	return out
+}
+
+// caseOpts — vaka seçici için seçenekler.
+func (h *PagesHandler) caseOpts(r *http.Request) []views.Opt {
+	rows, err := h.repo.Cases(r.Context(), "", 100, 0)
+	if err != nil {
+		return nil
+	}
+	out := make([]views.Opt, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, views.Opt{Value: c.ID, Label: c.Title})
+	}
+	return out
 }
 
 func shortDate(t time.Time) string { return t.Format("2 Oca 15:04") }
@@ -150,7 +182,7 @@ func (h *PagesHandler) CaseDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if renderErr := views.CaseDetailPage(v, transitions).Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.CaseDetailPage(v, transitions, h.userOpts(r), h.userID(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }
@@ -254,7 +286,7 @@ func (h *PagesHandler) Applications(w http.ResponseWriter, r *http.Request) {
 			Created: shortDate(a.CreatedAt), Overdue: a.Overdue, Anonymous: a.Anonymous,
 		})
 	}
-	if renderErr := views.ApplicationsPage(out, status, triaged, pending).Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.ApplicationsPage(out, status, triaged, pending, h.userID(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }
@@ -275,11 +307,11 @@ func (h *PagesHandler) Appointments(w http.ResponseWriter, r *http.Request) {
 			upcoming++
 		}
 		out = append(out, views.ApptRow{
-			ID: a.ID, CaseID: "", Expert: a.ExpertID, Starts: shadowDate(a.StartsAt),
+			ID: a.ID, CaseID: a.CaseID, Expert: a.ExpertID, Starts: shadowDate(a.StartsAt),
 			Duration: a.DurationMin, Status: a.Status, Tone: apptTone(a.Status),
 		})
 	}
-	if renderErr := views.AppointmentsPage(out, upcoming).Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.AppointmentsPage(out, upcoming, h.caseOpts(r), h.userOpts(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }
@@ -330,7 +362,7 @@ func (h *PagesHandler) Messages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if renderErr := views.MessagesPage(items, activeID, msgs, activeKind).Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.MessagesPage(items, activeID, msgs, activeKind, h.userID(r), h.caseOpts(r), h.userOpts(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }
@@ -359,7 +391,7 @@ func (h *PagesHandler) Evidence(w http.ResponseWriter, r *http.Request) {
 			Digest: digest, Created: dayDate(e.CreatedAt),
 		})
 	}
-	if renderErr := views.EvidencePage(out, sealed, len(out)).Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.EvidencePage(out, sealed, len(out), h.caseOpts(r), h.userID(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }
@@ -401,7 +433,7 @@ func (h *PagesHandler) Legal(w http.ResponseWriter, r *http.Request) {
 			Lawyer: orDash(l.LawyerID), Deadline: deadline, DaysLeft: daysLeft, Tone: tone,
 		})
 	}
-	if renderErr := views.LegalPage(out, status, open).Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.LegalPage(out, status, open, h.caseOpts(r), h.userOpts(r), h.userID(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }
@@ -450,7 +482,7 @@ func (h *PagesHandler) Funding(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	if renderErr := views.FundingPage(campaigns, donations, money(total)+" TRY").Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.FundingPage(campaigns, donations, money(total)+" TRY", h.userID(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }
@@ -490,7 +522,7 @@ func (h *PagesHandler) Content(w http.ResponseWriter, r *http.Request) {
 			Reading: strconv.Itoa(a.ReadingTime) + " dk", Date: date,
 		})
 	}
-	if renderErr := views.ContentPage(out).Render(r.Context(), w); renderErr != nil {
+	if renderErr := views.ContentPage(out, h.userID(r)).Render(r.Context(), w); renderErr != nil {
 		http.Error(w, "render", http.StatusInternalServerError)
 	}
 }

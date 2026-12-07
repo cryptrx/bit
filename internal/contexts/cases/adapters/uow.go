@@ -251,3 +251,26 @@ func (s *StaticExperts) GetExpert(_ context.Context, id string) (domain.Expert, 
 	}
 	return e, nil
 }
+
+// UserExperts — users tablosundan uzman kadrosu (identity bağlamının
+// geliştirme aşamasındaki çözümü; üretimde servis çağrısına dönüşür).
+type UserExperts struct{ pool *pgxpool.Pool }
+
+// NewUserExperts — havuzdan okuyan kadro üretir.
+func NewUserExperts(pool *pgxpool.Pool) *UserExperts { return &UserExperts{pool: pool} }
+
+// GetExpert — etkin kullanıcıyı uzman olarak döner.
+func (u *UserExperts) GetExpert(ctx context.Context, id string) (domain.Expert, error) {
+	var (
+		active bool
+		role   string
+	)
+	err := u.pool.QueryRow(ctx,
+		`SELECT is_active, COALESCE((SELECT role FROM assignments WHERE expert_id = $1 LIMIT 1), 'expert')
+		 FROM users WHERE id = $1::uuid`, id).
+		Scan(&active, &role)
+	if err != nil {
+		return domain.Expert{}, errors.New("uzman bulunamadı")
+	}
+	return domain.Expert{ID: id, Role: domain.AssignmentRole(role), Active: active, MaxLoad: 15}, nil
+}

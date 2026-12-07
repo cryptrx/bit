@@ -1,0 +1,130 @@
+package views
+
+// ── Form bileşenleri (HTMX, swap:none → JS tazelemesi) ─────────────────────
+
+// Opt — açılır liste seçeneği.
+type Opt struct{ Value, Label string }
+
+// FormPanel — açılır/kapanır aksiyon formu.
+// Başarıda JS formu sıfırlar ve en yakın [data-refresh] kapsayıcısını tazeler.
+templ FormPanel(summary, action string, success string) {
+	<details class="fpanel">
+		<summary class="btn btn--sm btn--ghost">{ summary }</summary>
+		<form class="fpanel__body" hx-post={ action } hx-target="body" hx-swap="none" data-success={ success }>
+			{ children... }
+		</form>
+	</details>
+}
+
+// FormPanelUpload — dosya yüklemeli açılır form (multipart).
+templ FormPanelUpload(summary, action string, success string) {
+	<details class="fpanel">
+		<summary class="btn btn--sm btn--ghost">{ summary }</summary>
+		<form class="fpanel__body" hx-post={ action } hx-target="body" hx-swap="none"
+			hx-encoding="multipart/form-data" data-success={ success }>
+			{ children... }
+		</form>
+	</details>
+}
+
+// ActionForm — doğrudan gönderilen küçük form (chip düğmeli).
+templ ActionForm(action, success string) {
+	<form class="inlineform" hx-post={ action } hx-target="body" hx-swap="none" data-success={ success }>
+		{ children... }
+	</form>
+}
+
+// FieldHidden — gizli alan.
+templ FieldHidden(name, value string) {
+	<input type="hidden" name={ name } value={ value }/>
+}
+
+// FieldText — tek satırlık metin.
+templ FieldText(label, name string, required bool, placeholder string) {
+	<label class="field">
+		<span>{ label }</span>
+		<input class="input" name={ name } required?={ required } placeholder={ placeholder }/>
+	</label>
+}
+
+// FieldTextValue — başlangıç değerli metin alanı.
+templ FieldTextValue(label, name, value string, required bool) {
+	<label class="field">
+		<span>{ label }</span>
+		<input class="input" name={ name } required?={ required } value={ value }/>
+	</label>
+}
+
+// FieldNum — sayı alanı.
+templ FieldNum(label, name string, required bool, min string, step string, placeholder string) {
+	<label class="field">
+		<span>{ label }</span>
+		<input class="input" type="number" name={ name } required?={ required } min={ min } step={ step } placeholder={ placeholder }/>
+	</label>
+}
+
+// FieldTime — tarih+saat (JS tarafından RFC3339'a çevrilir).
+templ FieldTime(label, name string, required bool) {
+	<label class="field">
+		<span>{ label }</span>
+		<input class="input" type="datetime-local" name={ name } required?={ required }/>
+	</label>
+}
+
+// FieldArea — çok satırlı metin.
+templ FieldArea(label, name string, required bool, rows int) {
+	<label class="field">
+		<span>{ label }</span>
+		<textarea class="textarea" name={ name } required?={ required } rows={ itoa2(rows) }></textarea>
+	</label>
+}
+
+// FieldSelect — açılır listeyi seç.
+templ FieldSelect(label, name string, opts []Opt) {
+	<label class="field">
+		<span>{ label }</span>
+		<select class="select" name={ name }>
+			for _, o := range opts {
+				<option value={ o.Value }>{ o.Label }</option>
+			}
+		</select>
+	</label>
+}
+
+// FieldCheck — onay kutusu.
+templ FieldCheck(label, name string) {
+	<label class="checkline">
+		<input type="checkbox" name={ name } value="on"/>
+		<span>{ label }</span>
+	</label>
+}
+
+// FieldRow — alanları yan yana dizer.
+templ FieldRow() {
+	<div class="fieldrow">
+		{ children... }
+	</div>
+}
+
+// SubmitBtn — gönderme düğmesi.
+templ SubmitBtn(label string) {
+	<button type="submit" class="btn btn--sm">{ label }</button>
+}
+
+// ActionChip — tek tıkla POST (parametreler gizli alanlarda).
+templ ActionChip(action, success, label string) {
+	<button type="button" class="chip"
+		hx-post={ action } hx-target="body" hx-swap="none" data-success={ success }>
+		{ label }
+	</button>
+}
+
+// OptList — kullanıcı options'ından seçenek üretir.
+func OptList(opts []Opt, placeholder string) []Opt {
+	if placeholder == "" {
+		return opts
+	}
+	out := make([]Opt, 0, len(opts)+1)
+	out = append(out, Opt{Value: "", Label: placeholder})
+	return append(out, opts...)
+}

@@ -16,6 +16,8 @@ var (
 	ErrWeakPassword       = errors.New("zayıf parola")
 	ErrEmailAlreadyExists = errors.New("e-posta zaten kayıtlı")
 	ErrInvalidCredentials = errors.New("geçersiz kimlik bilgileri")
+	ErrPasswordUnchanged  = errors.New("yeni parola mevcut parolayla aynı olamaz")
+	ErrInvalidDisplayName = errors.New("görünen ad boş olamaz ve 100 karakteri geçemez")
 )
 
 const (

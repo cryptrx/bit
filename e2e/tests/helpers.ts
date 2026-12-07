@@ -7,8 +7,9 @@ function uniqueEmail(): string {
 
 const PASSWORD = 'CorrectHorseBattery';
 
-/** Yeni kullanıcı kaydedip oturum açar. */
-export async function registerAndLogin(page: Page): Promise<{ email: string }> {
+/** Yeni kullanıcı kaydedip oturum açar. Oturum çerezinden kullanıcı ID'si alınamadığı
+ *  için boş döner; testler gerektiğinde /settings'ten okuyabilir. */
+export async function registerAndLogin(page: Page): Promise<{ email: string; userId: string }> {
   const email = uniqueEmail();
   await page.goto('/register');
   await page.fill('#email', email);
@@ -16,7 +17,12 @@ export async function registerAndLogin(page: Page): Promise<{ email: string }> {
   await page.fill('#display_name', 'E2E Kullanıcı');
   await page.click('button[type=submit]');
   await expect(page).toHaveURL(/\/dashboard$/);
-  return { email };
+  const userId = await page.evaluate(async () => {
+    const html = await (await fetch('/settings')).text();
+    const m = html.match(/value="([0-9a-f-]{36})"/);
+    return m ? m[1] : '';
+  });
+  return { email, userId };
 }
 
 /** Form gönderir ve yanıtı döner. */

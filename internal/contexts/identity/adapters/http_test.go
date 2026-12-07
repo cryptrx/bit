@@ -46,6 +46,14 @@ func (r *memRepo) FindByEmail(_ context.Context, e string) (domain.UserAccount, 
 	return u, nil
 }
 
+func (r *memRepo) FindByID(_ context.Context, _ string) (domain.UserAccount, error) {
+	return domain.UserAccount{}, domain.ErrInvalidCredentials
+}
+
+func (r *memRepo) UpdatePassword(_ context.Context, _, _ string) error { return nil }
+
+func (r *memRepo) UpdateDisplayName(_ context.Context, _, _ string) error { return nil }
+
 type passHasher struct{}
 
 func (passHasher) Hash(p string) (string, error)    { return "h:" + p, nil }
@@ -61,6 +69,9 @@ func newHandler() (*adapters.Handler, *session.Manager) {
 	h := adapters.NewHandler(
 		application.NewRegisterUser(repo, passHasher{}, nopEvents{}),
 		application.NewAuthenticateUser(repo, passHasher{}),
+		application.NewChangePassword(repo, passHasher{}),
+		application.NewChangeDisplayName(repo),
+		application.NewGetProfile(repo),
 		s,
 	)
 	return h, s

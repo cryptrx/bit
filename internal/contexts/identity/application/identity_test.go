@@ -53,6 +53,14 @@ func (r *fakeRepo) FindByEmail(_ context.Context, email string) (domain.UserAcco
 	return u, nil
 }
 
+func (r *fakeRepo) FindByID(_ context.Context, _ string) (domain.UserAccount, error) {
+	return domain.UserAccount{}, domain.ErrInvalidCredentials
+}
+
+func (r *fakeRepo) UpdatePassword(_ context.Context, _, _ string) error { return nil }
+
+func (r *fakeRepo) UpdateDisplayName(_ context.Context, _, _ string) error { return nil }
+
 type fakeHasher struct{}
 
 func (fakeHasher) Hash(p string) (string, error) { return "hashed:" + p, nil }

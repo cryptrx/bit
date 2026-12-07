@@ -75,6 +75,46 @@ func (r *PgUserRepository) FindByEmail(ctx context.Context, email string) (domai
 	}, nil
 }
 
+// FindByID — kimlikle kullanıcı bulur.
+func (r *PgUserRepository) FindByID(ctx context.Context, id string) (domain.UserAccount, error) {
+	var (
+		uid, hash, display string
+		active             bool
+		emailVal           string
+	)
+	err := r.pool.QueryRow(ctx,
+		`SELECT id::text, email, password_hash, display_name, is_active
+		 FROM users WHERE id = $1`, id,
+	).Scan(&uid, &emailVal, &hash, &display, &active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.UserAccount{}, domain.ErrInvalidCredentials
+	}
+	if err != nil {
+		return domain.UserAccount{}, err
+	}
+	parsed, parseErr := domain.ParseEmail(emailVal)
+	if parseErr != nil {
+		return domain.UserAccount{}, fmt.Errorf("saklı e-posta geçersiz: %w", parseErr)
+	}
+	return domain.UserAccount{
+		ID: uid, Email: parsed, PasswordHash: hash, DisplayName: display, IsActive: active,
+	}, nil
+}
+
+// UpdatePassword — parola karmasını günceller.
+func (r *PgUserRepository) UpdatePassword(ctx context.Context, id, passwordHash string) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, id, passwordHash)
+	return err
+}
+
+// UpdateDisplayName — görünen adı günceller.
+func (r *PgUserRepository) UpdateDisplayName(ctx context.Context, id, displayName string) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE users SET display_name = $2, updated_at = now() WHERE id = $1`, id, displayName)
+	return err
+}
+
 // ---- Hasher (argon2id) ----
 
 // Argon2Hasher — Hasher portunun argon2id uygulaması.
